@@ -4842,6 +4842,10 @@ function SharedComm.Boot()
   if db and db.comm == false then lib:SetEnabled(false) end   -- restore the off switch
   if db and db.commShare == false and lib.SetSharing then lib:SetSharing(false) end   -- /biscomm share off (minor 12)
   lib:Boot()
+  if db and lib.LootStore then  -- minor 21: the raid loot recorder keeps its book here (any one BiS addon is enough)
+    db.lootBook = db.lootBook or {}
+    lib:LootStore(db.lootBook)
+  end
 end
 
 function SharedComm.Save()
