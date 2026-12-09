@@ -1,5 +1,10 @@
 # BiS Gamba - Changelog
 
+## 2.1.0
+
+- **Gamba on the phone:** with BiS Tools' phone, a Gamba app with four tabs: TABLE (the game in progress, class colours and circles, won/lost under each name), BOARD, DEBTS and SETTINGS, plus a live card while a game runs.
+- **Shares the new raid loot recorder's notes** (the BiS library every BiS addon carries). No BiS addon sends where you are any more.
+
 ## 2.0.2
 
 - **The table view moves smoothly.** People turn toward whoever they face instead of snapping round, and a walk starts slow, speeds up, and eases to a stop. See it with `/bisgamba table demo round`.
