@@ -5,6 +5,9 @@ Paste everything below the line into the project description, in the Markdown ed
 file and the live page together (Arn's rule); fixes stay in the changelog. House voice:
 `_bisdev/docs/voice.md`.
 
+Changed 10 Dec (no release; the phone app shipped in 2.1.0, 9 Dec): a new "On the phone" section after "Leaderboard" - the
+Gamba app on BiS Tools' phone (TABLE, 3D ROOM, BOARD, DEBTS, PAY, SETTINGS) and its home-screen card.
+
 Changed since the previous text (8 Nov, 2.0.0 - Forever 1.0): the minimap button spelled out (left = the
 table, right = the options window, right-click again closes it); the BiS> Gamba page in the game's options
 described as the full-page dashboard it is now; the quiet-new-install line now says existing players keep
@@ -41,6 +44,12 @@ You can't fib a debt away: only the person who was owed can clear it. Pay someon
 ## Leaderboard
 
 Biggest winners and losers, all-time, with win and loss records. Deathrolls count too. Each round is stamped with the guild it was played in, so a guildie's bad night in a pug doesn't drag your guild's board down. A new guildie can take the most complete ledger with one button.
+
+## On the phone
+
+With BiS Tools installed, its phone gets a Gamba app. **TABLE** is the round in progress: who's sitting, what they rolled, and one big button that's always the next thing to press (open a table, join, roll, pay). **3D ROOM** opens the full table. **BOARD** is the leaderboard; tap a name for their net, wins, losses and what's owed between you. **DEBTS** lists who owes you and who you owe, and **PAY** opens the trade. **SETTINGS** holds the same switches as the options window.
+
+While a game runs, a card on the phone's home screen tells you when it's your turn to join or roll, or that you owe someone, without opening anything.
 
 ## Sound and settings
 
