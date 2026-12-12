@@ -455,9 +455,10 @@ end
 assert(#TOC >= 2, "the TOC lists files")
 -- Deathroll.lua (16 Oct 2026) and Table.lua (20 Oct) build on BiSGamba.lua's kit, so they come straight after it
 -- DeckApp.lua (22 Nov 2026): the phone's app, after the table, before the API
-assert(TOC[#TOC - 4] == "BiSGamba.lua" and TOC[#TOC - 3] == "Deathroll.lua" and TOC[#TOC - 2] == "Table.lua"
-  and TOC[#TOC - 1] == "DeckApp.lua" and TOC[#TOC] == "API.lua",
-  "BiSGamba.lua, then Deathroll.lua, Table.lua and DeckApp.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
+-- Studio.lua (12 Dec 2026): BiS Studio's shot list, after every window it stages, before the API that hands it out
+assert(TOC[#TOC - 5] == "BiSGamba.lua" and TOC[#TOC - 4] == "Deathroll.lua" and TOC[#TOC - 3] == "Table.lua"
+  and TOC[#TOC - 2] == "DeckApp.lua" and TOC[#TOC - 1] == "Studio.lua" and TOC[#TOC] == "API.lua",
+  "BiSGamba.lua, then Deathroll.lua, Table.lua, DeckApp.lua and Studio.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
 for _, f in ipairs(TOC) do
   local fn = assert(loadfile(f), "TOC lists a file that does not exist: " .. f)
   fn("BiSGamba")
@@ -488,7 +489,7 @@ end
 do
   local A = _G.BiSGambaAPI
   check(type(A) == "table" and A.major == 1 and A.version >= 1, "BiSGambaAPI is there, major 1")
-  for _, fn in ipairs({ "Ready", "Scope", "Leaderboard", "AllDebts", "RecentRounds", "Playing", "Table", "Open" }) do
+  for _, fn in ipairs({ "Ready", "Scope", "Leaderboard", "AllDebts", "RecentRounds", "Playing", "Table", "Open", "StudioShots" }) do
     local okc, v, why = pcall(A[fn])
     check(okc and v == nil and why == "not ready", "API." .. fn .. " before login: nil, not ready - " .. tostring(why))
   end
@@ -3639,6 +3640,165 @@ do
   inRaid = keepRaid
   G.db.stats, G.db.debts = {}, {}
   BiSTheme.Deck = keepDeck
+end
+
+---------------------------------------------------------------- 12 Dec 2026: the studio's shot list (BiS Studio)
+-- BiSGambaAPI.StudioShots() (version 2): the windows BiS Studio pictures for the gallery, each set up with a PRETEND
+-- table - shown, never saved. Every shot has its words and its files; Stage answers a shown frame; NOTHING in the saved
+-- table changes across Stage + Clear; no chat line, no addon message, no roll; Clear puts every lent thing back.
+do
+  local A, ST, UI, D, Game = _G.BiSGambaAPI, G.Studio, G.UI, G.Deathroll, G.Game
+  local function copy(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = copy(x) end
+    return out
+  end
+  local function same(a, b)
+    if type(a) ~= type(b) then return false end
+    if type(a) ~= "table" then return a == b end
+    for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+  end
+  check(A.version >= 2 and type(A.StudioShots) == "function", "studio: the API offers the studio its list (version 2)")
+  local shots = A.StudioShots()
+  check(type(shots) == "table" and #shots >= 3 and #shots <= 8, "studio: a list of 3-8 shots: " .. tostring(shots and #shots))
+  local ids, seen = {}, {}
+  for _, s in ipairs(shots or {}) do
+    check(type(s.id) == "string" and s.id:match("^[a-z0-9]+[a-z0-9%-]*$") and not seen[s.id], "studio: a kebab-case id, once: " .. tostring(s.id))
+    seen[s.id] = true
+    ids[s.id] = s
+    check(type(s.title) == "string" and type(s.caption) == "string" and #s.caption > 20 and type(s.Stage) == "function"
+      and type(s.Clear) == "function" and type(s.wait) == "number" and s.wait >= 2.5 and type(s.files) == "table" and #s.files > 0,
+      s.id .. ": a title, a caption, files, a wait for the models, a stage, a way back")
+    for _, f in ipairs(s.files) do
+      local fh = io.open(f, "r")
+      check(fh ~= nil, s.id .. ": '" .. f .. "' is a real file (the PC's changed-check reads it)")
+      if fh then fh:close() end
+    end
+    check(not s.caption:lower():find("heathens"), s.id .. ": no real guild in a public caption")
+  end
+  check(ids["table"] and ids["team-game"] and ids["table-room"] and ids["big-win"] and ids["deathroll"],
+    "studio: the table, the team game, the round table, the big win with the books, the deathroll")
+  shots[1].files[1] = "changed"
+  shots[1].caption = "changed"
+  check(ST.SHOTS[1].files[1] ~= "changed" and ST.SHOTS[1].caption ~= "changed" and A.StudioShots()[1].files[1] ~= "changed",
+    "studio: the list is a copy - editing it changes nothing here")
+  check(A.StudioShots() ~= ST.SHOTS and A.StudioShots()[1] ~= ST.SHOTS[1], "studio: never the list itself")
+
+  -- the real state before: a debt and a record of our own, the window shut, the panels shut, no table in play
+  G.Game.state, G.Game.host = "IDLE", nil
+  G.Game.players, G.Game.order = {}, {}
+  BiSGambaDB.debts = { { from = "Dps1", to = "Kumlust", amount = 33, at = 1 } }
+  BiSGambaDB.rounds = { ["Dps2:9"] = { at = 100, max = 100, winner = "Kumlust", loser = "Dps1", amount = 33, host = "Dps2" } }
+  G.Rebuild()
+  UI:Build()
+  if UI.boardPanel:IsShown() then UI:ToggleBoard() end
+  if UI.debtPanel:IsShown() then UI:ToggleDebts() end
+  UI.frame:Hide()
+  if D.frame then D.frame:Hide() end
+  D.game, D.pick = nil, nil
+  local before = copy(BiSGambaDB)
+  local realPlayers, realOrder = G.Game.players, G.Game.order
+  local real = { View = G.View, Stats = G.Stats, Streak = G.Streak, BestLedger = G.BestLedger, Net = G.Ledger.Net,
+                 DebtLines = UI.DebtLines }
+  local function restored(what)
+    check(G.View == real.View and G.Stats == real.Stats and G.Streak == real.Streak and G.BestLedger == real.BestLedger
+      and G.Ledger.Net == real.Net and UI.DebtLines == real.DebtLines, what .. ": every lent function back")
+    check(G.Game.state == "IDLE" and G.Game.host == nil and G.Game.players == realPlayers and G.Game.order == realOrder
+      and G.Game.result == nil and not G.Game.team, what .. ": the real round back (idle, nobody seated)")
+    check(not UI.frame:IsShown() and not UI.boardPanel:IsShown() and not UI.debtPanel:IsShown(),
+      what .. ": the table shut again, the panels as they were")
+    check(not (D.frame and D.frame:IsShown()) and D.game == nil, what .. ": the deathroll shut, no duel")
+    check(same(before, BiSGambaDB), what .. ": NOTHING in the saved table changed")
+  end
+  local nSaid, nWhisp, nAddon, nRolled, nPlayed = #said, #whispers, #addon, #rolled, #played
+  local me = G.Kit.MyName()
+
+  local f = ids["table"].Stage()
+  check(f == UI.frame and f:IsShown(), "STAGE table: the table opens, and is the frame to crop to")
+  check(G.Game.state == "ROLL" and #UI.Others() == 7 and G.Game.CanRoll() and G.Game.host ~= me,
+    "table: seven pretend people mid-roll, your turn, somebody else's table")
+  check(G.View() == "3d" and BiSGambaDB.view == before.view, "table: drawn in 3D, the saved view untouched")
+  local lit = 0
+  for _, s in ipairs(UI.seats) do if s.person and s.cell:IsShown() then lit = lit + 1 end end
+  check(lit == 7, "table: seven seats filled: " .. lit)
+  check(UI.rollBtn.hot and not UI.joinBtn.hot, "table: only the roll button is lit")
+  G.Ledger.Add("Dps2", "Kumlust", 5)                                        -- a real debt lands mid-run
+  check(BiSGambaDB.debts[2] and BiSGambaDB.debts[2].amount == 5, "a real debt taken mid-stage lands in the real book")
+  ids["table"].Clear()
+  check(BiSGambaDB.debts[2] and BiSGambaDB.debts[2].amount == 5, "and is still there after the Clear")
+  table.remove(BiSGambaDB.debts, 2)
+  restored("table")
+
+  f = ids["team-game"].Stage()
+  check(f == UI.frame and f:IsShown() and UI.TeamView(), "STAGE team-game: the team view")
+  check(#G.Game.teamList.A == 4 and #G.Game.teamList.B == 4 and G.Game.teamOf[me] == "A", "team-game: four a side, you on A")
+  check(strip(UI.teamHeads.L:GetText()):find("your team") and UI.teamHeads.R:IsShown(), "team-game: each side's total over it")
+  ids["team-game"].Clear()
+  restored("team-game")
+
+  f = ids["table-room"].Stage()
+  check(f == UI.frame and f:IsShown() and G.Table.stage:IsShown() and #G.Table.List() == 9,
+    "STAGE table-room: everyone around the round table, you too")
+  check(BiSGambaDB.view == before.view and G.Table.demo == nil, "table-room: the saved view untouched, no demo")
+  ids["table-room"].Clear()
+  restored("table-room")
+
+  f = ids["big-win"].Stage()
+  check(f == UI.frame and f:IsShown() and G.Game.state == "DONE" and G.Game.result.amount == 94, "STAGE big-win: a round settled")
+  check(UI.boardPanel:IsShown() and UI.debtPanel:IsShown(), "big-win: the leaderboard and the debts open")
+  check(strip(UI.boardRows[1].name:GetText()):find("Vex Ashgrin") and UI.boardRows[9]:IsShown(),
+    "big-win: the pretend board, biggest winner on top: " .. strip(UI.boardRows[1].name:GetText()))
+  local debtText = ""
+  for _, r in ipairs(UI.rows) do if r:IsShown() then debtText = debtText .. strip(r.text:GetText()) .. "|" end end
+  check(debtText:find("Odo Grimtusk owes you") and not debtText:find("Dps1"), "big-win: the pretend debts, not the real ones: " .. debtText)
+  ids["big-win"].Clear()
+  restored("big-win")
+
+  f = ids["deathroll"].Stage()
+  check(f == D.frame and f:IsShown() and D.game and D.game.pretend and D.game.turn == me, "STAGE deathroll: a duel, your turn")
+  check(strip(D.frame.go.text:GetText()) == "/roll 412", "deathroll: the button says the roll: " .. strip(D.frame.go.text:GetText()))
+  check(D.Roll() == false and #rolled == nRolled, "deathroll: its button rolls nothing")
+  fire("CHAT_MSG_SYSTEM", me .. " rolls 1 (1-412)")
+  check(#BiSGambaDB.debts == 1 and D.game.state == "PLAY", "deathroll: a real 1 mid-stage books nothing")
+  ids["deathroll"].Clear()
+  restored("deathroll")
+
+  -- twice before a Clear, two kinds: still one way back; and Clear twice is fine
+  ids["table"].Stage()
+  ids["big-win"].Stage()
+  ids["deathroll"].Stage()
+  ids["table-room"].Stage()
+  ids["table"].Clear()
+  restored("staged four times, one Clear")
+  check(pcall(ST.Clear), "a second Clear: no error")
+  restored("a second Clear")
+  check(pcall(ST.Clear), "a Clear with nothing staged: no error")
+
+  -- a window already open stays open, on the real round
+  UI:Show()
+  ids["team-game"].Stage()
+  ids["team-game"].Clear()
+  check(UI.frame:IsShown() and not UI.TeamView() and G.Game.state == "IDLE", "a table already open stays open, on the real round")
+  UI.frame:Hide()
+
+  -- in a fight: no stage
+  inCombat = true
+  local nf, why = ids["table"].Stage()
+  check(nf == nil and why == "in a fight" and not UI.frame:IsShown(), "in a fight: no stage, and why")
+  nf, why = ids["deathroll"].Stage()
+  check(nf == nil and why == "in a fight", "in a fight: no duel either")
+  check(pcall(ST.Clear), "a Clear after a refused stage: no error")
+  inCombat = false
+  restored("after a refused stage")
+
+  check(#said == nSaid and #whispers == nWhisp and #addon == nAddon and #rolled == nRolled,
+    "studio: not one chat line, whisper, addon message or roll in the whole run")
+  check(#played == nPlayed, "studio: and not one sound")
+  BiSGambaDB.debts, BiSGambaDB.rounds = {}, {}
+  G.Rebuild()
 end
 
 print(("%d checks, %d failed"):format(pass + fail, fail))

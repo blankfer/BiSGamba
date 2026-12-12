@@ -138,7 +138,8 @@ end
 --- Roll, when it is our turn.
 function D.Roll()
   local g = D.game
-  if not g or g.state ~= "PLAY" or g.turn ~= K.MyName() or g.rolled then return false end
+  -- a studio duel (Studio.lua) is only for the eyes: its button rolls nothing
+  if not g or g.pretend or g.state ~= "PLAY" or g.turn ~= K.MyName() or g.rolled then return false end
   g.rolled = true                                 -- one press, one roll, until it lands
   RandomRoll(1, g.max)
   return true
@@ -149,7 +150,7 @@ local function other(g, name) return name == g.foe and K.MyName() or g.foe end
 --- A roll that counts. Whoever rolled 1 loses.
 function D.Apply(who, roll, max)
   local g = D.game
-  if not g or g.state ~= "PLAY" or who ~= g.turn or max ~= g.max then return false end
+  if not g or g.pretend or g.state ~= "PLAY" or who ~= g.turn or max ~= g.max then return false end   -- never books a studio duel
   if roll < 1 or roll > max then return false end
   g.rolls[#g.rolls + 1] = { who = who, roll = roll, max = max }
   g.rolled = nil

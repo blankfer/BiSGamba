@@ -47,6 +47,13 @@
 --                     "hide in combat" setting holds it until the fight ends (it opens then,
 --                     exactly as the minimap button would); or nil, why.
 --
+-- THE STUDIO (since version 2, 12 Dec 2026 - Studio.lua; the contract is _bisdev/studio/README.md):
+--   StudioShots() -> a list of { id, title, caption, files, wait, Stage, Clear } - the windows BiS Studio (a private
+--                    addon, never published) pictures for the gallery. Stage() sets a window up with a PRETEND table
+--                    (made-up people, shown, never saved: no chat line, no gold, nothing in the books) and answers
+--                    the frame to crop to, or nil and why ("in a fight"); Clear() puts everything back. A fresh copy
+--                    each call. Or nil, "not ready".
+--
 -- Events (since version 1):
 --   RegisterCallback(owner, event, fn) -> true, or nil, why ("bad event", "no owner", "no function").
 --     owner is any table or string of the caller's; one fn per owner per event (a second replaces
@@ -58,7 +65,7 @@
 --     roll), low = (the paying roll), max =, host =, at = } - a copy for each listener.
 --------------------------------------------------------------------------------
 
-local API = { major = 1, version = 1 }
+local API = { major = 1, version = 2 }
 BiSGambaAPI = API
 
 local function Gamba()
@@ -210,6 +217,13 @@ API.Open = Safe(function()
   if UI.frame and UI.frame:IsShown() then return true end
   if UI.pendingShow then return false, "after combat" end
   return nil, "not shown"
+end)
+
+API.StudioShots = Safe(function()
+  local G, why = Gamba()
+  if not G then return nil, why end
+  if not (G.Studio and G.Studio.Shots and G.Kit and G.Kit.MyName()) then return nil, "not ready" end
+  return G.Studio.Shots()
 end)
 
 ---------------------------------------------------------------- events

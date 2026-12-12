@@ -678,10 +678,14 @@ local function Stat(name)
 end
 G.Stat = Stat
 
+--- The records the board and the seats READ (12 Dec 2026). One door, so BiS Studio (Studio.lua) can lend the
+--- window a pretend book to draw from - never written into the saved one.
+function G.Stats() return db.stats end
+
 --- everybody who has ever played, best net first
 function G.Board()
   local list = {}
-  for name, r in pairs(db.stats) do
+  for name, r in pairs(G.Stats()) do
     if type(r) == "table" and (r.games or 0) > 0 then list[#list + 1] = { name = name, r = r } end
   end
   table.sort(list, function(a, b)
@@ -2536,7 +2540,9 @@ local function NpcFor(race, sex)
   return t and (t[sex] or t[2])
 end
 
-local function View() return db.view or "3d" end
+-- the look the window draws in: one door, so BiS Studio (Studio.lua) can show a view without saving it
+function G.View() return db.view or "3d" end
+local function View() return G.View() end
 
 local function Pose(seat)
   local m = seat.model
@@ -2873,8 +2879,9 @@ local topDog, underDog
 local function Extremes()
   topDog, underDog = nil, nil
   local best, worst
+  local stats = G.Stats()
   for _, name in ipairs(Game.order) do
-    local r = db.stats[name]
+    local r = stats[name]
     local net = (type(r) == "table" and (r.games or 0) > 0) and r.net or nil
     if net then
       if net > 0 and (not best or net > best) then best, topDog = net, name end

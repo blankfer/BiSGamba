@@ -20,4 +20,5 @@ BiSGamba.lua
 Deathroll.lua
 Table.lua
 DeckApp.lua
+Studio.lua
 API.lua
