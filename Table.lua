@@ -220,11 +220,14 @@ local function newActor(i)
   a.f = CreateFrame("Frame", nil, st)
   a.model = CreateFrame("DressUpModel", nil, a.f)
   a.model:SetAllPoints(a.f)
-  a.label = a.f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  -- the words ride on their own frame above every body: a nearer model never hides a name (Tb.Tags keeps them apart)
+  a.tags = CreateFrame("Frame", nil, a.f)
+  a.tags:SetAllPoints(a.f)
+  a.label = a.tags:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   a.label:SetPoint("TOP", a.f, "BOTTOM", 0, 2)
-  a.mood = a.f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  a.mood = a.tags:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   a.mood:SetPoint("BOTTOM", a.f, "TOP", 0, -2)
-  a.roll = a.f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  a.roll = a.tags:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   a.roll:SetPoint("BOTTOM", a.mood, "TOP", 0, 0)
   Tb.actors[i] = a
   return a
@@ -241,8 +244,131 @@ function Tb.Place(a)
   a.f:SetSize(w, h)
   a.f:ClearAllPoints()
   a.f:SetPoint("BOTTOM", Tb.stage, "TOPLEFT", sx, -sy)
+  a.sx, a.sy, a.w, a.h, a.depth = sx, sy, w, h, depth          -- where it stands on the stage (Tb.Tags reads it)
   local lvl = Tb.base + math.floor(depth * 40)
-  if a.lvl ~= lvl then a.lvl = lvl a.f:SetFrameLevel(lvl) a.model:SetFrameLevel(lvl) end
+  if a.lvl ~= lvl then
+    a.lvl = lvl a.f:SetFrameLevel(lvl) a.model:SetFrameLevel(lvl)
+    a.tags:SetFrameLevel(Tb.base + 45)                         -- the words over every body, under the big button
+  end
+end
+
+--------------------------------------------------------------------
+-- the words: names, rolls, moods
+--------------------------------------------------------------------
+-- WORDS THAT NEVER SIT ON EACH OTHER (12 Dec 2026, BiS Studio's first real picture of the room, 9 at the round:
+-- "Gorm Ironhide" ran into its neighbour's name and a roll sat on top of a name - with 8-9 at the table players saw
+-- it too). The names go first: everyone starts with the whole name; while two names touch, the longer of the two
+-- steps down (the first word, then that word cut shorter). Then each roll + mood, nearest first: over the head, else
+-- beside it (the outer side first), else a line further up or down each time (Tb.Spots).
+Tb.GAP = 2                                    -- px kept between two words
+Tb.LINE = { label = 12, mood = 12, roll = 14 } -- a line's height when the client cannot say yet
+
+local function textW(fs)
+  local t = fs:GetText()
+  if type(t) ~= "string" or t == "" then return 0 end
+  local w = fs:GetStringWidth()
+  return type(w) == "number" and w or 0
+end
+local function lineH(fs, fallback)
+  local t = fs:GetText()
+  if type(t) ~= "string" or t == "" then return 0 end
+  local h = fs.GetStringHeight and fs:GetStringHeight()
+  if type(h) == "number" and h > 0 then return h end
+  return fallback
+end
+
+--- The names to try for one person, longest first: the whole name, its first word, then that word a letter
+--- shorter each time (whole letters: an accented one is never cut in half), down to three and a dot.
+function Tb.NameTries(name)
+  name = tostring(name or "")
+  local tries = { name }
+  local first = name:match("^(%S+)%s")
+  if first then tries[#tries + 1] = first else first = name end
+  local chars = {}
+  for ch in first:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
+  for n = #chars - 1, 3, -1 do tries[#tries + 1] = table.concat(chars, "", 1, n) .. "." end
+  return tries
+end
+
+--- Where a roll + mood may go, nearest first: over the head, beside it (outer side, then inner), then a line
+--- further up or down each time - `aside` the step across, `top` the bottom edge over the head, `H` its height.
+function Tb.Spots(aside, top, H)
+  local line, out = Tb.LINE.label, {}
+  for k = 0, 4 do
+    local ups = k == 0 and { 0 } or { -k * line, k * line }
+    for _, dy in ipairs(ups) do
+      out[#out + 1] = { 0, top + dy }
+      out[#out + 1] = { aside, top + H + dy }
+      out[#out + 1] = { -aside, top + H + dy }
+    end
+  end
+  return out
+end
+
+--- Lay every word in the room out so that no two overlap. Runs at a layout, an emote and a walk's end - never a frame.
+function Tb.Tags()
+  if not (Tb.stage and Tb.SW) then return end
+  local list = {}
+  for _, a in ipairs(Tb.actors) do
+    if a.person and a.sx and a.tries and a.f:IsShown() then list[#list + 1] = a end
+  end
+  table.sort(list, function(p, q)
+    if p.depth ~= q.depth then return p.depth > q.depth end
+    return p.i < q.i
+  end)
+  local gap, taken = Tb.GAP, {}
+  local function free(l, t, r, b)
+    for _, k in ipairs(taken) do
+      if l < k[3] + gap and r > k[1] - gap and t < k[4] + gap and b > k[2] - gap then return false end
+    end
+    return true
+  end
+  local function touch(p, q)
+    return p[1] < q[3] + gap and p[3] > q[1] - gap and p[2] < q[4] + gap and p[4] > q[2] - gap
+  end
+  local boxes, step = {}, {}
+  local function name(a)
+    local s = a.tries[step[a]]
+    a.label:SetText(a.mine and T.text("gold", s) or s)
+    local w, h = textW(a.label), lineH(a.label, Tb.LINE.label)
+    boxes[a] = { a.sx - w / 2, a.sy - 2, a.sx + w / 2, a.sy - 2 + h }
+  end
+  for _, a in ipairs(list) do step[a] = 1 name(a) end
+  for _ = 1, 400 do                                -- (a bound, never reached: every step shortens a name)
+    local p, q
+    for i = 1, #list do
+      for j = i + 1, #list do
+        if touch(boxes[list[i]], boxes[list[j]]) then p, q = list[i], list[j] break end
+      end
+      if p then break end
+    end
+    if not p then break end
+    local wp, wq = boxes[p][3] - boxes[p][1], boxes[q][3] - boxes[q][1]
+    local cut = (wq > wp) and q or p
+    if step[cut] >= #cut.tries then cut = (cut == p) and q or p end
+    if step[cut] >= #cut.tries then break end      -- both as short as they go
+    step[cut] = step[cut] + 1
+    name(cut)
+  end
+  for _, a in ipairs(list) do taken[#taken + 1] = boxes[a] end
+  for _, a in ipairs(list) do
+    local H = lineH(a.mood, Tb.LINE.mood) + lineH(a.roll, Tb.LINE.roll)
+    local head = a.sy - a.h
+    local cx, bottom = a.sx, head + 2
+    if H > 0 then
+      local W = math.max(textW(a.mood), textW(a.roll))
+      local out = (a.sx >= Tb.SW / 2) and 1 or -1
+      local aside = a.w / 2 + W / 2 + gap
+      for _, sp in ipairs(Tb.Spots(out * aside, head + 2, H)) do
+        local x = a.sx + sp[1]
+        local l, t, r, b = x - W / 2, sp[2] - H, x + W / 2, sp[2]
+        if l >= 0 and r <= Tb.SW and t >= 0 and b <= Tb.SH and free(l, t, r, b) then cx, bottom = x, b break end
+      end
+      taken[#taken + 1] = { cx - W / 2, bottom - H, cx + W / 2, bottom }
+    end
+    a.mood:ClearAllPoints()
+    a.mood:SetPoint("BOTTOM", a.f, "TOP", cx - a.sx, head - bottom)
+  end
 end
 
 --- Face a spot: the first time at once; after that the actor TURNS there (Tb.TurnStep, a frame at a time).
@@ -331,7 +457,9 @@ function Tb.Layout(ui, minW)
     end
     if not a.walking and not a.spot then a.x, a.y = hx, hy end
     if not a.walking then Tb.Face(a, 500, 500) end         -- standing: looking at the table
-    a.label:SetText(p.name == me and T.text("gold", K.Bare(p.name)) or K.Bare(p.name))
+    if fresh or not a.tries then a.tries = Tb.NameTries(K.Bare(p.name)) end   -- (once a person, never in Tb.Tags)
+    a.mine = p.name == me
+    a.label:SetText(a.mine and T.text("gold", a.tries[1]) or a.tries[1])
     a.roll:SetText(p.roll and T.text("accent", p.roll) or "")
     Tb.Place(a)
     a.f:Show()
@@ -342,6 +470,7 @@ function Tb.Layout(ui, minW)
     a.f:Hide()
     a.name, a.person, a.walking, a.legs = nil, nil, nil, nil
   end
+  Tb.Tags()
   if not Tb.Walking() then Tb.mover:SetScript("OnUpdate", nil) end
   return w, Tb.SH + 4
 end
@@ -430,6 +559,7 @@ function Tb.Tick(dt)
         a.anim = 0
         pcall(a.model.SetAnimation, a.model, 0)
         Tb.Face(a, 500, 500)
+        Tb.Tags()                                  -- standing somewhere new: the words make room again
       end
     end
   end

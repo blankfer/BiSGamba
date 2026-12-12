@@ -84,17 +84,26 @@ function Frame:SetParent(p) self.parent = p end
 function Frame:CreateAnimationGroup() return newFrame("AnimationGroup", nil, self) end
 function Frame:CreateAnimation() return newFrame("Animation", nil, self) end
 function Frame:SetShown(v) self.shown = v and true or false end
--- FontString bits the BiS> console leans on. GetStringWidth strips colour escapes
--- and scales by the recorded font size, so the header budget assert measures real
--- glyphs, not |cff… codes, and an 8pt word is narrower than a 15pt one.
+-- FontString bits the BiS> console leans on. GetStringWidth answers what the CLIENT answers (12 Dec 2026: it was
+-- 0.6 px a point flat - kinder than the client for capitals and digits, so BiS Studio's first picture of the room
+-- showed names running into each other that the suite had passed): the calibrated widths below (capitals and
+-- digits 0.75 px per point, lowercase 0.55, spaces/punctuation 0.3, an inline |T..:w:h|t its width, colour
+-- escapes none), scaled by the recorded font size.
+local function clientWidth(text, size)
+  local t, tex = tostring(text or ""), 0
+  t = t:gsub("|T[^|]-:(%d+):%d+[^|]*|t", function(w) tex = tex + tonumber(w) return "" end)
+  t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  local px = 0
+  for ch in t:gmatch(".") do
+    if ch:match("[%u%d]") then px = px + 0.75 elseif ch:match("%l") then px = px + 0.55 else px = px + 0.3 end
+  end
+  return px * (size or 9) + tex
+end
 function Frame:GetParent() return self.parent end
 function Frame:SetAlpha(a) self.alpha = a end
 function Frame:GetAlpha() return self.alpha or 1 end
 function Frame:SetFont(_, size) self.size = size end
-function Frame:GetStringWidth()
-  local t = tostring(self.text_ or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-  return #t * (self.size or 9) * 0.6
-end
+function Frame:GetStringWidth() return clientWidth(self.text_, self.size) end
 -- the shared Options kit reads height back after Fit, so SetHeight must stick
 function Frame:SetHeight(h) self.h = h end
 function Frame:SetWidth(w) self.w, self.wSet = w, true end
@@ -356,20 +365,9 @@ end
 -- often". Every shown label inside a window is measured where it actually lands - following what it
 -- is pinned to: the window's edge, a button, a seat, another label - and must end inside the window.
 --
--- WIDTH, CALIBRATED ON THE CLIENT, NOT GUESSED (BiSTools, same numbers): capitals and digits 0.75 px
--- per point, lowercase 0.55, spaces/punctuation 0.3; an inline |T..:w:h|t takes its width, colour
--- escapes none. The mock's own GetStringWidth (0.6 flat) stays as it is: the Console and T.Fit trim
--- by it, and changing it changes what the addon draws.
-local function realWidth(fs)
-  local t, tex = tostring(fs.text_ or ""), 0
-  t = t:gsub("|T[^|]-:(%d+):%d+[^|]*|t", function(w) tex = tex + tonumber(w) return "" end)
-  t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-  local size, px = fs.size or 9, 0
-  for ch in t:gmatch(".") do
-    if ch:match("[%u%d]") then px = px + 0.75 elseif ch:match("%l") then px = px + 0.55 else px = px + 0.3 end
-  end
-  return px * size + tex
-end
+-- WIDTH, CALIBRATED ON THE CLIENT, NOT GUESSED (BiSTools, same numbers): clientWidth above - the same numbers
+-- GetStringWidth answers since 12 Dec 2026.
+local function realWidth(fs) return clientWidth(fs.text_, fs.size) end
 local function inside(r, root)
   local p = r.parent
   while p do if p == root then return true end p = p.parent end
@@ -455,9 +453,10 @@ end
 assert(#TOC >= 2, "the TOC lists files")
 -- Deathroll.lua (16 Oct 2026) and Table.lua (20 Oct) build on BiSGamba.lua's kit, so they come straight after it
 -- DeckApp.lua (22 Nov 2026): the phone's app, after the table, before the API
-assert(TOC[#TOC - 4] == "BiSGamba.lua" and TOC[#TOC - 3] == "Deathroll.lua" and TOC[#TOC - 2] == "Table.lua"
-  and TOC[#TOC - 1] == "DeckApp.lua" and TOC[#TOC] == "API.lua",
-  "BiSGamba.lua, then Deathroll.lua, Table.lua and DeckApp.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
+-- Studio.lua (12 Dec 2026): BiS Studio's shot list, after every window it stages, before the API that hands it out
+assert(TOC[#TOC - 5] == "BiSGamba.lua" and TOC[#TOC - 4] == "Deathroll.lua" and TOC[#TOC - 3] == "Table.lua"
+  and TOC[#TOC - 2] == "DeckApp.lua" and TOC[#TOC - 1] == "Studio.lua" and TOC[#TOC] == "API.lua",
+  "BiSGamba.lua, then Deathroll.lua, Table.lua, DeckApp.lua and Studio.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
 for _, f in ipairs(TOC) do
   local fn = assert(loadfile(f), "TOC lists a file that does not exist: " .. f)
   fn("BiSGamba")
@@ -488,7 +487,7 @@ end
 do
   local A = _G.BiSGambaAPI
   check(type(A) == "table" and A.major == 1 and A.version >= 1, "BiSGambaAPI is there, major 1")
-  for _, fn in ipairs({ "Ready", "Scope", "Leaderboard", "AllDebts", "RecentRounds", "Playing", "Table", "Open" }) do
+  for _, fn in ipairs({ "Ready", "Scope", "Leaderboard", "AllDebts", "RecentRounds", "Playing", "Table", "Open", "StudioShots" }) do
     local okc, v, why = pcall(A[fn])
     check(okc and v == nil and why == "not ready", "API." .. fn .. " before login: nil, not ready - " .. tostring(why))
   end
@@ -3639,6 +3638,272 @@ do
   inRaid = keepRaid
   G.db.stats, G.db.debts = {}, {}
   BiSTheme.Deck = keepDeck
+end
+
+---------------------------------------------------------------- 12 Dec 2026: the room's words never sit on each other
+-- BiS Studio's first real picture of the round table (9 at the round): "Gorm Ironhide" ran into its neighbour's name and
+-- a roll sat on top of a name. Players with 8-9 at the table saw the same. Every name, roll and mood word in the room is
+-- measured where it lands - following its anchors, at the client's text widths - and no two may overlap.
+do
+  local ST, Tb, UI = G.Studio, G.Table, G.UI
+  local function ySide(point)
+    if point:find("TOP") then return "T" elseif point:find("BOTTOM") then return "B" end
+    return "C"
+  end
+  -- a region's box on the stage (x right, y DOWN from the stage's top-left), or nil when it cannot be followed
+  local function box(r, depth)
+    if r == Tb.stage then return 0, 0, Tb.SW, Tb.SH end
+    if depth > 8 then return nil end
+    if r.all then return box(r.all == true and r.parent or r.all, depth + 1) end
+    local a = r.points and r.points[#r.points]
+    if not a then return nil end
+    local L, T, R, B = box(a.rel or r.parent, depth + 1)
+    if not L then return nil end
+    local hx, hy = side(a.relPoint), ySide(a.relPoint)
+    local ax = (hx == "L" and L or hx == "R" and R or (L + R) / 2) + (a.x or 0)
+    local ay = (hy == "T" and T or hy == "B" and B or (T + B) / 2) - (a.y or 0)
+    local w, h
+    if r.kind == "FontString" then
+      local empty = plainText(r.text_ or "") == ""
+      w, h = empty and 0 or realWidth(r), empty and 0 or (r.size or 9) + 2   -- the client's line: the size and a little
+    else
+      w, h = r.w or 0, r.h or 0
+    end
+    local ox, oy = side(a.point), ySide(a.point)
+    local l = ox == "L" and ax or ox == "R" and ax - w or ax - w / 2
+    local t = oy == "T" and ay or oy == "B" and ay - h or ay - h / 2
+    return l, t, l + w, t + h
+  end
+  local function words()
+    local out = {}
+    for _, a in ipairs(Tb.List()) do
+      for _, k in ipairs({ "label", "mood", "roll" }) do
+        local fs = a[k]
+        if fs.shown ~= false and plainText(fs.text_ or "") ~= "" then
+          local l, t, r, b = box(fs, 0)
+          out[#out + 1] = { who = a.name, what = k, text = plainText(fs.text_), l = l, t = t, r = r, b = b }
+        end
+      end
+    end
+    return out
+  end
+  local function clash(what)
+    local list, bad, lost = words(), {}, 0
+    for i = 1, #list do
+      local p = list[i]
+      if not p.l then lost = lost + 1 end
+      for j = i + 1, #list do
+        local q = list[j]
+        if p.l and q.l and p.l < q.r and q.l < p.r and p.t < q.b and q.t < p.b then
+          bad[#bad + 1] = ("%q (%s) on %q (%s)"):format(p.text, p.who, q.text, q.who)
+        end
+      end
+    end
+    local outside = {}
+    for _, w in ipairs(list) do
+      if w.l and w.what ~= "label" and (w.l < 0 or w.r > Tb.SW or w.t < 0 or w.b > Tb.SH) then outside[#outside + 1] = w.text end
+    end
+    check(#list >= 9 and lost == 0, what .. ": every word in the room measured: " .. #list .. " (" .. lost .. " lost)")
+    check(#outside == 0, what .. ": every roll and mood inside the room - " .. table.concat(outside, ", "))
+    check(#bad == 0, what .. ": no two words sit on each other - " .. table.concat(bad, "; "))
+    return list
+  end
+  local function namesShown(list)
+    local n = 0
+    for _, w in ipairs(list) do if w.what == "label" and w.text ~= "" then n = n + 1 end end
+    return n
+  end
+
+  -- the studio's round table: 9 at the round, rolls over their heads, one cheering, one crying
+  local shot
+  for _, s in ipairs(ST.Shots()) do if s.id == "table-room" then shot = s end end
+  check(shot and shot.Stage() == UI.frame and #Tb.List() == 9, "the room: 9 at the round (BiS Studio's table-room)")
+  local list = clash("9 at the round, rolls and moods up")
+  check(namesShown(list) == 9, "the room: every one of the 9 has a name under them")
+  local whole = 0
+  for _, w in ipairs(list) do if w.what == "label" and ST.PEOPLE and w.text:find(" ", 1, true) then whole = whole + 1 end end
+  check(whole >= 4, "the room: names are whole where there is room (not every name cut to its first word): " .. whole)
+  -- a refresh lays the words out again (it writes every whole name back first)
+  for _, a in ipairs(Tb.List()) do a.mood:SetText("") end
+  UI:Refresh()
+  clash("after a refresh, nobody emoting")
+  -- an emote's word finds its own room: everyone cheers at once
+  for _, a in ipairs(Tb.List()) do UI:Emote(a, G.ANIM.cheer, 8) end
+  clash("everyone cheering at once")
+  -- the same table with everybody's whole name long (Forever names are whole: two words)
+  local keep = {}
+  for i, p in ipairs(ST.PEOPLE) do keep[i] = p.name p.name = p.name:match("^%S+") .. " Thunderhornwalker" end
+  shot.Clear()
+  shot.Stage()
+  clash("9 at the round, every name long")
+  for i, p in ipairs(ST.PEOPLE) do p.name = keep[i] end
+  shot.Clear()
+  -- the pretend demo round: 8 pretend people and you, random rolls, a cheer and a cry
+  SlashCmdList.BISGAMBA("table demo 8")
+  Tb.DemoRound()
+  clash("the demo round, 9 in the room")
+  SlashCmdList.BISGAMBA("table demo off")
+  SlashCmdList.BISGAMBA("view 3d"); UI:Refresh()
+  UI.frame:Hide()
+end
+
+---------------------------------------------------------------- 12 Dec 2026: the studio's shot list (BiS Studio)
+-- BiSGambaAPI.StudioShots() (version 2): the windows BiS Studio pictures for the gallery, each set up with a PRETEND
+-- table - shown, never saved. Every shot has its words and its files; Stage answers a shown frame; NOTHING in the saved
+-- table changes across Stage + Clear; no chat line, no addon message, no roll; Clear puts every lent thing back.
+do
+  local A, ST, UI, D, Game = _G.BiSGambaAPI, G.Studio, G.UI, G.Deathroll, G.Game
+  local function copy(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, x in pairs(v) do out[k] = copy(x) end
+    return out
+  end
+  local function same(a, b)
+    if type(a) ~= type(b) then return false end
+    if type(a) ~= "table" then return a == b end
+    for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+    for k in pairs(b) do if a[k] == nil then return false end end
+    return true
+  end
+  check(A.version >= 2 and type(A.StudioShots) == "function", "studio: the API offers the studio its list (version 2)")
+  local shots = A.StudioShots()
+  check(type(shots) == "table" and #shots >= 3 and #shots <= 8, "studio: a list of 3-8 shots: " .. tostring(shots and #shots))
+  local ids, seen = {}, {}
+  for _, s in ipairs(shots or {}) do
+    check(type(s.id) == "string" and s.id:match("^[a-z0-9]+[a-z0-9%-]*$") and not seen[s.id], "studio: a kebab-case id, once: " .. tostring(s.id))
+    seen[s.id] = true
+    ids[s.id] = s
+    check(type(s.title) == "string" and type(s.caption) == "string" and #s.caption > 20 and type(s.Stage) == "function"
+      and type(s.Clear) == "function" and type(s.wait) == "number" and s.wait >= 2.5 and type(s.files) == "table" and #s.files > 0,
+      s.id .. ": a title, a caption, files, a wait for the models, a stage, a way back")
+    for _, f in ipairs(s.files) do
+      local fh = io.open(f, "r")
+      check(fh ~= nil, s.id .. ": '" .. f .. "' is a real file (the PC's changed-check reads it)")
+      if fh then fh:close() end
+    end
+    check(not s.caption:lower():find("heathens"), s.id .. ": no real guild in a public caption")
+  end
+  check(ids["table"] and ids["team-game"] and ids["table-room"] and ids["big-win"] and ids["deathroll"],
+    "studio: the table, the team game, the round table, the big win with the books, the deathroll")
+  shots[1].files[1] = "changed"
+  shots[1].caption = "changed"
+  check(ST.SHOTS[1].files[1] ~= "changed" and ST.SHOTS[1].caption ~= "changed" and A.StudioShots()[1].files[1] ~= "changed",
+    "studio: the list is a copy - editing it changes nothing here")
+  check(A.StudioShots() ~= ST.SHOTS and A.StudioShots()[1] ~= ST.SHOTS[1], "studio: never the list itself")
+
+  -- the real state before: a debt and a record of our own, the window shut, the panels shut, no table in play
+  G.Game.state, G.Game.host = "IDLE", nil
+  G.Game.players, G.Game.order = {}, {}
+  BiSGambaDB.debts = { { from = "Dps1", to = "Kumlust", amount = 33, at = 1 } }
+  BiSGambaDB.rounds = { ["Dps2:9"] = { at = 100, max = 100, winner = "Kumlust", loser = "Dps1", amount = 33, host = "Dps2" } }
+  G.Rebuild()
+  UI:Build()
+  if UI.boardPanel:IsShown() then UI:ToggleBoard() end
+  if UI.debtPanel:IsShown() then UI:ToggleDebts() end
+  UI.frame:Hide()
+  if D.frame then D.frame:Hide() end
+  D.game, D.pick = nil, nil
+  local before = copy(BiSGambaDB)
+  local realPlayers, realOrder = G.Game.players, G.Game.order
+  local real = { View = G.View, Stats = G.Stats, Streak = G.Streak, BestLedger = G.BestLedger, Net = G.Ledger.Net,
+                 DebtLines = UI.DebtLines }
+  local function restored(what)
+    check(G.View == real.View and G.Stats == real.Stats and G.Streak == real.Streak and G.BestLedger == real.BestLedger
+      and G.Ledger.Net == real.Net and UI.DebtLines == real.DebtLines, what .. ": every lent function back")
+    check(G.Game.state == "IDLE" and G.Game.host == nil and G.Game.players == realPlayers and G.Game.order == realOrder
+      and G.Game.result == nil and not G.Game.team, what .. ": the real round back (idle, nobody seated)")
+    check(not UI.frame:IsShown() and not UI.boardPanel:IsShown() and not UI.debtPanel:IsShown(),
+      what .. ": the table shut again, the panels as they were")
+    check(not (D.frame and D.frame:IsShown()) and D.game == nil, what .. ": the deathroll shut, no duel")
+    check(same(before, BiSGambaDB), what .. ": NOTHING in the saved table changed")
+  end
+  local nSaid, nWhisp, nAddon, nRolled, nPlayed = #said, #whispers, #addon, #rolled, #played
+  local me = G.Kit.MyName()
+
+  local f = ids["table"].Stage()
+  check(f == UI.frame and f:IsShown(), "STAGE table: the table opens, and is the frame to crop to")
+  check(G.Game.state == "ROLL" and #UI.Others() == 7 and G.Game.CanRoll() and G.Game.host ~= me,
+    "table: seven pretend people mid-roll, your turn, somebody else's table")
+  check(G.View() == "3d" and BiSGambaDB.view == before.view, "table: drawn in 3D, the saved view untouched")
+  local lit = 0
+  for _, s in ipairs(UI.seats) do if s.person and s.cell:IsShown() then lit = lit + 1 end end
+  check(lit == 7, "table: seven seats filled: " .. lit)
+  check(UI.rollBtn.hot and not UI.joinBtn.hot, "table: only the roll button is lit")
+  G.Ledger.Add("Dps2", "Kumlust", 5)                                        -- a real debt lands mid-run
+  check(BiSGambaDB.debts[2] and BiSGambaDB.debts[2].amount == 5, "a real debt taken mid-stage lands in the real book")
+  ids["table"].Clear()
+  check(BiSGambaDB.debts[2] and BiSGambaDB.debts[2].amount == 5, "and is still there after the Clear")
+  table.remove(BiSGambaDB.debts, 2)
+  restored("table")
+
+  f = ids["team-game"].Stage()
+  check(f == UI.frame and f:IsShown() and UI.TeamView(), "STAGE team-game: the team view")
+  check(#G.Game.teamList.A == 4 and #G.Game.teamList.B == 4 and G.Game.teamOf[me] == "A", "team-game: four a side, you on A")
+  check(strip(UI.teamHeads.L:GetText()):find("your team") and UI.teamHeads.R:IsShown(), "team-game: each side's total over it")
+  ids["team-game"].Clear()
+  restored("team-game")
+
+  f = ids["table-room"].Stage()
+  check(f == UI.frame and f:IsShown() and G.Table.stage:IsShown() and #G.Table.List() == 9,
+    "STAGE table-room: everyone around the round table, you too")
+  check(BiSGambaDB.view == before.view and G.Table.demo == nil, "table-room: the saved view untouched, no demo")
+  ids["table-room"].Clear()
+  restored("table-room")
+
+  f = ids["big-win"].Stage()
+  check(f == UI.frame and f:IsShown() and G.Game.state == "DONE" and G.Game.result.amount == 94, "STAGE big-win: a round settled")
+  check(UI.boardPanel:IsShown() and UI.debtPanel:IsShown(), "big-win: the leaderboard and the debts open")
+  check(strip(UI.boardRows[1].name:GetText()):find("Vex Ashgrin") and UI.boardRows[9]:IsShown(),
+    "big-win: the pretend board, biggest winner on top: " .. strip(UI.boardRows[1].name:GetText()))
+  local debtText = ""
+  for _, r in ipairs(UI.rows) do if r:IsShown() then debtText = debtText .. strip(r.text:GetText()) .. "|" end end
+  check(debtText:find("Odo Grimtusk owes you") and not debtText:find("Dps1"), "big-win: the pretend debts, not the real ones: " .. debtText)
+  ids["big-win"].Clear()
+  restored("big-win")
+
+  f = ids["deathroll"].Stage()
+  check(f == D.frame and f:IsShown() and D.game and D.game.pretend and D.game.turn == me, "STAGE deathroll: a duel, your turn")
+  check(strip(D.frame.go.text:GetText()) == "/roll 412", "deathroll: the button says the roll: " .. strip(D.frame.go.text:GetText()))
+  check(D.Roll() == false and #rolled == nRolled, "deathroll: its button rolls nothing")
+  fire("CHAT_MSG_SYSTEM", me .. " rolls 1 (1-412)")
+  check(#BiSGambaDB.debts == 1 and D.game.state == "PLAY", "deathroll: a real 1 mid-stage books nothing")
+  ids["deathroll"].Clear()
+  restored("deathroll")
+
+  -- twice before a Clear, two kinds: still one way back; and Clear twice is fine
+  ids["table"].Stage()
+  ids["big-win"].Stage()
+  ids["deathroll"].Stage()
+  ids["table-room"].Stage()
+  ids["table"].Clear()
+  restored("staged four times, one Clear")
+  check(pcall(ST.Clear), "a second Clear: no error")
+  restored("a second Clear")
+  check(pcall(ST.Clear), "a Clear with nothing staged: no error")
+
+  -- a window already open stays open, on the real round
+  UI:Show()
+  ids["team-game"].Stage()
+  ids["team-game"].Clear()
+  check(UI.frame:IsShown() and not UI.TeamView() and G.Game.state == "IDLE", "a table already open stays open, on the real round")
+  UI.frame:Hide()
+
+  -- in a fight: no stage
+  inCombat = true
+  local nf, why = ids["table"].Stage()
+  check(nf == nil and why == "in a fight" and not UI.frame:IsShown(), "in a fight: no stage, and why")
+  nf, why = ids["deathroll"].Stage()
+  check(nf == nil and why == "in a fight", "in a fight: no duel either")
+  check(pcall(ST.Clear), "a Clear after a refused stage: no error")
+  inCombat = false
+  restored("after a refused stage")
+
+  check(#said == nSaid and #whispers == nWhisp and #addon == nAddon and #rolled == nRolled,
+    "studio: not one chat line, whisper, addon message or roll in the whole run")
+  check(#played == nPlayed, "studio: and not one sound")
+  BiSGambaDB.debts, BiSGambaDB.rounds = {}, {}
+  G.Rebuild()
 end
 
 print(("%d checks, %d failed"):format(pass + fail, fail))
