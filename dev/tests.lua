@@ -84,17 +84,26 @@ function Frame:SetParent(p) self.parent = p end
 function Frame:CreateAnimationGroup() return newFrame("AnimationGroup", nil, self) end
 function Frame:CreateAnimation() return newFrame("Animation", nil, self) end
 function Frame:SetShown(v) self.shown = v and true or false end
--- FontString bits the BiS> console leans on. GetStringWidth strips colour escapes
--- and scales by the recorded font size, so the header budget assert measures real
--- glyphs, not |cff… codes, and an 8pt word is narrower than a 15pt one.
+-- FontString bits the BiS> console leans on. GetStringWidth answers what the CLIENT answers (12 Dec 2026: it was
+-- 0.6 px a point flat - kinder than the client for capitals and digits, so BiS Studio's first picture of the room
+-- showed names running into each other that the suite had passed): the calibrated widths below (capitals and
+-- digits 0.75 px per point, lowercase 0.55, spaces/punctuation 0.3, an inline |T..:w:h|t its width, colour
+-- escapes none), scaled by the recorded font size.
+local function clientWidth(text, size)
+  local t, tex = tostring(text or ""), 0
+  t = t:gsub("|T[^|]-:(%d+):%d+[^|]*|t", function(w) tex = tex + tonumber(w) return "" end)
+  t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  local px = 0
+  for ch in t:gmatch(".") do
+    if ch:match("[%u%d]") then px = px + 0.75 elseif ch:match("%l") then px = px + 0.55 else px = px + 0.3 end
+  end
+  return px * (size or 9) + tex
+end
 function Frame:GetParent() return self.parent end
 function Frame:SetAlpha(a) self.alpha = a end
 function Frame:GetAlpha() return self.alpha or 1 end
 function Frame:SetFont(_, size) self.size = size end
-function Frame:GetStringWidth()
-  local t = tostring(self.text_ or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-  return #t * (self.size or 9) * 0.6
-end
+function Frame:GetStringWidth() return clientWidth(self.text_, self.size) end
 -- the shared Options kit reads height back after Fit, so SetHeight must stick
 function Frame:SetHeight(h) self.h = h end
 function Frame:SetWidth(w) self.w, self.wSet = w, true end
@@ -356,20 +365,9 @@ end
 -- often". Every shown label inside a window is measured where it actually lands - following what it
 -- is pinned to: the window's edge, a button, a seat, another label - and must end inside the window.
 --
--- WIDTH, CALIBRATED ON THE CLIENT, NOT GUESSED (BiSTools, same numbers): capitals and digits 0.75 px
--- per point, lowercase 0.55, spaces/punctuation 0.3; an inline |T..:w:h|t takes its width, colour
--- escapes none. The mock's own GetStringWidth (0.6 flat) stays as it is: the Console and T.Fit trim
--- by it, and changing it changes what the addon draws.
-local function realWidth(fs)
-  local t, tex = tostring(fs.text_ or ""), 0
-  t = t:gsub("|T[^|]-:(%d+):%d+[^|]*|t", function(w) tex = tex + tonumber(w) return "" end)
-  t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-  local size, px = fs.size or 9, 0
-  for ch in t:gmatch(".") do
-    if ch:match("[%u%d]") then px = px + 0.75 elseif ch:match("%l") then px = px + 0.55 else px = px + 0.3 end
-  end
-  return px * size + tex
-end
+-- WIDTH, CALIBRATED ON THE CLIENT, NOT GUESSED (BiSTools, same numbers): clientWidth above - the same numbers
+-- GetStringWidth answers since 12 Dec 2026.
+local function realWidth(fs) return clientWidth(fs.text_, fs.size) end
 local function inside(r, root)
   local p = r.parent
   while p do if p == root then return true end p = p.parent end
@@ -3640,6 +3638,113 @@ do
   inRaid = keepRaid
   G.db.stats, G.db.debts = {}, {}
   BiSTheme.Deck = keepDeck
+end
+
+---------------------------------------------------------------- 12 Dec 2026: the room's words never sit on each other
+-- BiS Studio's first real picture of the round table (9 at the round): "Gorm Ironhide" ran into its neighbour's name and
+-- a roll sat on top of a name. Players with 8-9 at the table saw the same. Every name, roll and mood word in the room is
+-- measured where it lands - following its anchors, at the client's text widths - and no two may overlap.
+do
+  local ST, Tb, UI = G.Studio, G.Table, G.UI
+  local function ySide(point)
+    if point:find("TOP") then return "T" elseif point:find("BOTTOM") then return "B" end
+    return "C"
+  end
+  -- a region's box on the stage (x right, y DOWN from the stage's top-left), or nil when it cannot be followed
+  local function box(r, depth)
+    if r == Tb.stage then return 0, 0, Tb.SW, Tb.SH end
+    if depth > 8 then return nil end
+    if r.all then return box(r.all == true and r.parent or r.all, depth + 1) end
+    local a = r.points and r.points[#r.points]
+    if not a then return nil end
+    local L, T, R, B = box(a.rel or r.parent, depth + 1)
+    if not L then return nil end
+    local hx, hy = side(a.relPoint), ySide(a.relPoint)
+    local ax = (hx == "L" and L or hx == "R" and R or (L + R) / 2) + (a.x or 0)
+    local ay = (hy == "T" and T or hy == "B" and B or (T + B) / 2) - (a.y or 0)
+    local w, h
+    if r.kind == "FontString" then
+      local empty = plainText(r.text_ or "") == ""
+      w, h = empty and 0 or realWidth(r), empty and 0 or (r.size or 9) + 2   -- the client's line: the size and a little
+    else
+      w, h = r.w or 0, r.h or 0
+    end
+    local ox, oy = side(a.point), ySide(a.point)
+    local l = ox == "L" and ax or ox == "R" and ax - w or ax - w / 2
+    local t = oy == "T" and ay or oy == "B" and ay - h or ay - h / 2
+    return l, t, l + w, t + h
+  end
+  local function words()
+    local out = {}
+    for _, a in ipairs(Tb.List()) do
+      for _, k in ipairs({ "label", "mood", "roll" }) do
+        local fs = a[k]
+        if fs.shown ~= false and plainText(fs.text_ or "") ~= "" then
+          local l, t, r, b = box(fs, 0)
+          out[#out + 1] = { who = a.name, what = k, text = plainText(fs.text_), l = l, t = t, r = r, b = b }
+        end
+      end
+    end
+    return out
+  end
+  local function clash(what)
+    local list, bad, lost = words(), {}, 0
+    for i = 1, #list do
+      local p = list[i]
+      if not p.l then lost = lost + 1 end
+      for j = i + 1, #list do
+        local q = list[j]
+        if p.l and q.l and p.l < q.r and q.l < p.r and p.t < q.b and q.t < p.b then
+          bad[#bad + 1] = ("%q (%s) on %q (%s)"):format(p.text, p.who, q.text, q.who)
+        end
+      end
+    end
+    local outside = {}
+    for _, w in ipairs(list) do
+      if w.l and w.what ~= "label" and (w.l < 0 or w.r > Tb.SW or w.t < 0 or w.b > Tb.SH) then outside[#outside + 1] = w.text end
+    end
+    check(#list >= 9 and lost == 0, what .. ": every word in the room measured: " .. #list .. " (" .. lost .. " lost)")
+    check(#outside == 0, what .. ": every roll and mood inside the room - " .. table.concat(outside, ", "))
+    check(#bad == 0, what .. ": no two words sit on each other - " .. table.concat(bad, "; "))
+    return list
+  end
+  local function namesShown(list)
+    local n = 0
+    for _, w in ipairs(list) do if w.what == "label" and w.text ~= "" then n = n + 1 end end
+    return n
+  end
+
+  -- the studio's round table: 9 at the round, rolls over their heads, one cheering, one crying
+  local shot
+  for _, s in ipairs(ST.Shots()) do if s.id == "table-room" then shot = s end end
+  check(shot and shot.Stage() == UI.frame and #Tb.List() == 9, "the room: 9 at the round (BiS Studio's table-room)")
+  local list = clash("9 at the round, rolls and moods up")
+  check(namesShown(list) == 9, "the room: every one of the 9 has a name under them")
+  local whole = 0
+  for _, w in ipairs(list) do if w.what == "label" and ST.PEOPLE and w.text:find(" ", 1, true) then whole = whole + 1 end end
+  check(whole >= 4, "the room: names are whole where there is room (not every name cut to its first word): " .. whole)
+  -- a refresh lays the words out again (it writes every whole name back first)
+  for _, a in ipairs(Tb.List()) do a.mood:SetText("") end
+  UI:Refresh()
+  clash("after a refresh, nobody emoting")
+  -- an emote's word finds its own room: everyone cheers at once
+  for _, a in ipairs(Tb.List()) do UI:Emote(a, G.ANIM.cheer, 8) end
+  clash("everyone cheering at once")
+  -- the same table with everybody's whole name long (Forever names are whole: two words)
+  local keep = {}
+  for i, p in ipairs(ST.PEOPLE) do keep[i] = p.name p.name = p.name:match("^%S+") .. " Thunderhornwalker" end
+  shot.Clear()
+  shot.Stage()
+  clash("9 at the round, every name long")
+  for i, p in ipairs(ST.PEOPLE) do p.name = keep[i] end
+  shot.Clear()
+  -- the pretend demo round: 8 pretend people and you, random rolls, a cheer and a cry
+  SlashCmdList.BISGAMBA("table demo 8")
+  Tb.DemoRound()
+  clash("the demo round, 9 in the room")
+  SlashCmdList.BISGAMBA("table demo off")
+  SlashCmdList.BISGAMBA("view 3d"); UI:Refresh()
+  UI.frame:Hide()
 end
 
 ---------------------------------------------------------------- 12 Dec 2026: the studio's shot list (BiS Studio)

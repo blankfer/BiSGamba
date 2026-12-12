@@ -2640,6 +2640,7 @@ function UI:Emote(seat, anim, hold)
   pcall(seat.model.SetAnimation, seat.model, anim)
   seat.restAt = GetTime() + (hold or 4)
   seat.mood:SetText(T.text("muted", MOOD_WORD[anim] or ""))
+  if seat.actor and G.Table then G.Table.Tags() end    -- the room: a new word finds its own room (Table.lua)
 end
 
 local function ShortName(name, n)
@@ -3429,6 +3430,7 @@ function UI:Build()
         if seat and seat.person then
           UI:Emote(seat, n <= 3 and ANIM.exclaim or ANIM.point, 1.1)
           seat.mood:SetText(T.text(n <= 3 and "warn" or "accent", n))
+          if seat.actor and G.Table then G.Table.Tags() end
         end
       end
     end
@@ -3440,6 +3442,7 @@ function UI:Build()
         seat.restAt = nil; seat.anim = ANIM.stand
         pcall(seat.model.SetAnimation, seat.model, ANIM.stand)
         seat.mood:SetText("")
+        if seat.actor and G.Table then G.Table.Tags() end
       end
     end
     if self.tick > 5 then
