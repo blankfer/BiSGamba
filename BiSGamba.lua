@@ -22,7 +22,7 @@
 local ADDON = ...
 
 -- BiS Theme: the shared palette when it's loaded, the same values inline
--- otherwise. The embedded Libs\BiSTheme\Console.lua loads first and, with the
+-- otherwise. The embedded Libs\BiSKit\Console.lua loads first and, with the
 -- BiSTheme addon absent, leaves a partial BiSTheme (rgb/rgba/text only for the
 -- prompt). So fill in whatever a real BiSTheme would also carry - skin, classRGB
 -- - without clobbering anything already there. With the real addon present this
@@ -4833,7 +4833,7 @@ SlashCmdList.BISGAMBA = Slash
 -- events
 ----------------------------------------------------------------------------
 --------------------------------------------------------------------------
--- The shared BiS channel (Libs\LibBiSComm-1.0, embedded byte-identical from
+-- The shared BiS channel (Libs\BiSKit, embedded byte-identical from
 -- _bisdev). It is NOT a Gamba feature and no setting here may gate it: just
 -- carrying this addon makes the client answer WHERE and SUM for any BiS
 -- summoner in the raid - "one addon gets you half way". Only /bis off mutes it.

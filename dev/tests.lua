@@ -2089,9 +2089,6 @@ SlashCmdList.BISGAMBA("reset")
 local lib = _G.LibBiSComm
 check(lib ~= nil and lib.MINOR == 22, "LibBiSComm is embedded, minor 22: " .. tostring(lib and lib.MINOR))
 check(BiSTheme.OPTIONS_MINOR == 4, "options kit minor 4 (dodge, hover pop, scale 1.2, fingerprint): " .. tostring(BiSTheme.OPTIONS_MINOR))
--- the loader IS the TOC now (above); this assert stays as the plain-English fence
-do local toc = assert(io.open("BiSGamba.toc", "r")):read("*a")
-  check(toc:find("Libs\\BiSTheme\\Options.lua", 1, true) ~= nil, "the TOC lists Libs\\BiSTheme\\Options.lua (BiSTools 0.3.0 shipped without it)") end
 check(lib._booted, "it boots from PLAYER_LOGIN")
 check(lib.addons and lib.addons.BiSGamba == GetAddOnMetadata("BiSGamba", "Version"),
   "the addon is registered with its TOC version, not a literal: " .. tostring(lib.addons and lib.addons.BiSGamba))
@@ -2117,24 +2114,19 @@ end
 check(gatedBy == nil, "no feature toggle touches the shared channel (gated by: " .. tostring(gatedBy) .. ")")
 SlashCmdList.BISGAMBA("reset")
 
----------------------------------------------------------------- embedded libs are the canonical bytes
--- The lib is edited in _bisdev and copied out; a stale copy in an addon is how three addons
--- were still announcing phantom OFFERs after minor 5 fixed it. When the sibling folders are
--- there (they are, in the AddOns tree), every embedded file must be byte-identical.
+---------------------------------------------------------------- the one library
+-- THE ONE LIBRARY (BiSKit): its bytes are kit.py's to check (check.sh and the release ask it); here only that the TOC loads it,
+-- once, in order. (Before 25 Dec 2026 each file was compared with its original by hand.)
 do
-  local function bytes(path) local fh = io.open(path, "rb") if not fh then return nil end local b = fh:read("*a") fh:close() return b end
-  local pairs_ = {
-    { "Libs/LibBiSComm-1.0/LibBiSComm-1.0.lua", "../_bisdev/LibBiSComm-1.0/LibBiSComm-1.0.lua" },
-    { "Libs/RezComm-1.0/RezComm-1.0.lua",       "../_bisdev/RezComm-1.0/RezComm-1.0.lua" },
-    { "Libs/BiSTheme/Console.lua",              "../BiSTheme/Console.lua" },
-    { "Libs/BiSTheme/Options.lua",              "../BiSTheme/Options.lua" },
-    { "Libs/BiSTheme/Settings.lua",             "../BiSTheme/Settings.lua" },
-  }
-  for _, pr in ipairs(pairs_) do
-    local mine, ref = bytes(pr[1]), bytes(pr[2])
-    if ref then check(mine == ref, "embedded " .. pr[1] .. " is byte-identical to " .. pr[2] .. " (run _bisdev/sync.ps1)")
-    else print("   (canonical " .. pr[2] .. " not beside this checkout - embed check skipped)") end
+  local fh = assert(io.open("BiSGamba.toc", "rb"))
+  local toc = fh:read("*a"):gsub("\r", "") fh:close()
+  local function at(line) return toc:find("\n" .. line .. "\n", 1, true) end
+  for _, name in ipairs({ "Console", "Options", "Settings", "LibBiSComm-1.0", "RezComm-1.0" }) do
+    check(at("Libs\\BiSKit\\" .. name .. ".lua"), "the TOC loads the library's " .. name)
+    check(not at("Libs\\BiSTheme\\" .. name .. ".lua") and not at("Libs\\" .. name .. "\\" .. name .. ".lua"), "and not its old copy: " .. name)
   end
+  check(at("Libs\\BiSKit\\Console.lua") < at("Libs\\BiSKit\\Options.lua"), "the prompt before the options")
+  check(at("Libs\\BiSKit\\RezComm-1.0.lua") < at("BiSGamba.lua"), "the library before our own files")
 end
 
 ---------------------------------------------------------------- the rez emitter (RezComm, on the BiSInn pipe)
@@ -2220,7 +2212,7 @@ check(rez.IsRez(2006) and rez.IsRez(7328) and rez.IsRez(2008) and not rez.IsRez(
 -- STAND DOWN when BiSInnervate is installed (it announces its own casts)
 loadedAddons.BiSInnervate = true
 _G.BiSRezComm = nil
-assert(loadfile("Libs/RezComm-1.0/RezComm-1.0.lua"))()
+assert(loadfile("Libs/BiSKit/RezComm-1.0.lua"))()
 local rez2 = _G.BiSRezComm
 rez2:Boot()
 check(rez2.standDown and not rez2._frame, "with BiSInnervate present the emitter stands down (no double claims)")
@@ -2236,7 +2228,7 @@ do
   _G.C_Spell = { GetSpellInfo = function(id) askedC_Spell = askedC_Spell + 1; return { name = SPELLNAME[id] } end }
   _G.C_AddOns = { IsAddOnLoaded = function(n) askedC_AddOns = askedC_AddOns + 1; return loadedAddons[n] == true end }
   _G.BiSRezComm = nil
-  assert(loadfile("Libs/RezComm-1.0/RezComm-1.0.lua"))()
+  assert(loadfile("Libs/BiSKit/RezComm-1.0.lua"))()
   local modern = _G.BiSRezComm
   check(modern.SpellName(2006) == "Resurrection", "C_Spell.GetSpellInfo's table is read for the name")
   check(askedC_Spell > 0, "and the C_ one is what was asked")
@@ -2247,7 +2239,7 @@ do
   check(askedC_AddOns > 0 and not modern.standDown, "C_AddOns.IsAddOnLoaded answers the stand-down question")
   loadedAddons.BiSInnervate = true
   _G.BiSRezComm = nil
-  assert(loadfile("Libs/RezComm-1.0/RezComm-1.0.lua"))()
+  assert(loadfile("Libs/BiSKit/RezComm-1.0.lua"))()
   local modern2 = _G.BiSRezComm
   modern2:Boot()
   check(modern2.standDown, "and it still stands down for Innervate on that client")
@@ -2255,7 +2247,7 @@ do
   _G.C_Spell, _G.C_AddOns = nil, nil
   _G.GetSpellInfo, _G.IsAddOnLoaded = oldGetSpellInfo, oldIsAddOnLoaded
   _G.BiSRezComm = nil
-  assert(loadfile("Libs/RezComm-1.0/RezComm-1.0.lua"))()
+  assert(loadfile("Libs/BiSKit/RezComm-1.0.lua"))()
   _G.BiSRezComm:Boot()
 end
 
