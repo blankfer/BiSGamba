@@ -11,11 +11,13 @@
 ## X-Category: Raid
 ## X-License: MIT
 
-Libs\BiSTheme\Console.lua
-Libs\BiSTheme\Options.lua
-Libs\BiSTheme\Settings.lua
-Libs\LibBiSComm-1.0\LibBiSComm-1.0.lua
-Libs\RezComm-1.0\RezComm-1.0.lua
+# BiSKit 2: look talk rez - written by BiSTheme/dev/kit.py put, never by hand
+Libs\BiSKit\Console.lua
+Libs\BiSKit\Options.lua
+Libs\BiSKit\Settings.lua
+Libs\BiSKit\LibBiSComm-1.0.lua
+Libs\BiSKit\RezComm-1.0.lua
+# BiSKit end
 BiSGamba.lua
 Deathroll.lua
 Table.lua
