@@ -1,5 +1,33 @@
 # BiS Gamba - Changelog
 
+## 3.0.0
+
+- **A new table.** Everybody in the round stands around one round table in 3D, looking at the middle. Your roll is a die on the felt in front of you: the best one gold, the worst one red, and the pile of gold in the middle grows with what the round is worth. When it is over, big words say who pays whom, and the gold slides to the winner once it is paid. It fits up to twenty people.
+- **Hi-Lo or Lo-Hi.** In Hi-Lo the highest roll wins and the lowest pays, as always. In Lo-Hi it is the other way round: the lowest wins, the highest pays. Pick it when you open a table; the line in chat says which one it is. `/bisgamba hilo 100` and `/bisgamba lohi 100` do the same.
+- **People step out of a portal** when they type 1 and you have the table open.
+- **The deathroll, face to face.** You and the other one stand big on either side, whoever has to roll is lit, and the number to roll is the biggest thing between you. It is the second tab of the window.
+- **A deathroll goes through chat**, so nobody needs the addon for it: "Deathroll 500g, Brakka: type 1 to accept", a 1, real rolls, and one line at the end that says who owes whom. If the other one has not rolled for a minute you can call it off.
+- **Watch a deathroll.** When two people in your group play one, everybody with the Gamba window open sees every roll. Nothing opens by itself, and a round at the table is never interrupted.
+- **A leaderboard no one person can bend.** Your Gamba reads every 1 and every roll in chat itself, and a round counts when the result follows from them. A round you were not there for counts once two different people who saw it say the same. Until then the board says it is waiting.
+- **Two boards: Pug and Guild.** Pug is everything, all of your history. Guild is only games where both are in your guild, told by guildmates, and it lists only who is in the guild now. Deathrolls count on both.
+- **Nobody can empty your board or swap it for theirs.** "Reset for everyone" and "take their ledger" are gone. You can still empty your own.
+- **Nothing falls off the end any more.** The board used to forget everything past 400 rounds; now the oldest are added up and stay in the totals.
+- **A result that does not match the rolls in chat is refused**, and so is a debt from a round you never joined.
+- **New:** on the phone of BiS>OS, Gamba now has the deathroll, every option, who wins and how much, and the same buttons as the window.
+- **Fixed:** with many people rolling at once the game refused some of Gamba's messages and they were lost, so other windows could miss a roll. They are sent again now.
+- **Fixed:** a round lost by never rolling did not reach the other players' books. Guild deathrolls were missing from the guild's board.
+- **The team game is gone.** What was won and lost in old team games stays on the board and in the debts.
+- **More than twenty people turn into cards** by themselves: the best big on the left, the worst on the right, everybody else in order between them.
+- **One gold button is always your next step:** open a table, join, call the rolls, roll, pay, next round.
+- **Three short lines a round in chat.** The game opening, "roll now", and who owes whom how much. Every 1, every tie and whoever never rolled stay in chat too, because the chat is the record. A wrong roll and a 1 that came too late are only on the host's own window now.
+- **Last call.** One button tells the chat there are ten seconds left to type 1, counts down, and then the rolls start by themselves. How long is in the options.
+- **The host can call whoever has not rolled:** one button names them in one line, then rests ten seconds. Beside it, a button to end the round. The automatic reminder is off unless you set it.
+- **The options are a page of the window now,** in plain words, with what each one does under it.
+- **Two switches at the bottom:** open when a game starts, and sound.
+- **Small:** one line for raid nights, with the same gold button, and for the host the last call or the call for the missing beside it. `/bisgamba small`, or **Small** at the top of the table.
+- **The window from before is still there:** options, display, "the window from before", or `/bisgamba classic`.
+- **Fixed:** a tie that nobody rolled again could not be ended.
+
 ## 2.1.1
 
 - **Names, rolls and moods never sit on each other** on the table any more.

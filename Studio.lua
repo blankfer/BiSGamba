@@ -10,10 +10,10 @@
   A STAGE IS PRETEND, AND ONLY FOR THE EYES. The studio character sits alone, so the people at the table are made up.
   What the windows READ is lent, never what is saved:
     - the round in play: the Game table's fields (in memory only, never saved) - kept here, put back by Clear;
-    - the books: G.Stats (the board and the seats' crown and fire), G.Streak, G.BestLedger, Ledger.Net and
+    - the books: G.Stats (the board and the seats' crown and fire), G.Streak, Ledger.Net and
       UI.DebtLines - swapped for pretend ones, the saved BiSGambaDB never touched;
     - the look: G.View (3D seats, or the round table) - db.view stays what the player picked;
-    - the deathroll: D.game, a pretend duel marked `pretend` - its button rolls nothing, a roll never books it.
+    - the deathroll: D.game (or D.watch), a pretend duel marked `pretend` - its button rolls nothing, a roll never books it.
   The pretend round's host is one of the pretend people, so a real roll mid-run is the host's to read, never ours:
   nothing settles, nothing is said in chat, no gold moves. Clear() puts every lent thing back, closes what was opened
   and leaves the panels as they were. A stage proves how a window LOOKS, never that a real round triggers it.
@@ -77,26 +77,11 @@ local function full(first)
 end
 
 --- The pretend round's fields for the Game table, made fresh each time, never kept.
----   "roll": high/low, half the table has rolled, your turn;   "team": a team game mid-roll, you on team A;
----   "room": a big high/low round around the table;           "won": the round settled - a big win, one big loss.
+---   "roll": Hi-Lo, half the table has rolled, your turn;
+---   "room": a big Hi-Lo round around the table;           "won": the round settled - a big win, one big loss.
 function ST.Round(kind)
   local host = full("Brakka")
-  local r = { state = "ROLL", max = 100, host = host, team = false, teamOf = {}, teamList = { A = {}, B = {} } }
-  if kind == "team" then
-    local A = { "Brakka", "Lune", "Odo" }
-    local B = { "Vex", "Saffi", "Gorm", "Ivy" }
-    local rolls = { Brakka = 19, Lune = 22, Odo = 7, Vex = 24, Saffi = 11, Gorm = 16 }
-    local names = {}
-    for _, n in ipairs(A) do names[#names + 1] = n end
-    for _, n in ipairs(B) do names[#names + 1] = n end
-    r.players, r.order = seat(names, rolls, true, nil)
-    r.team, r.teamWager, r.max = true, 100, 25            -- 100 shared four ways a side: everyone /roll 25
-    r.teamList = { A = { me() }, B = {} }
-    r.teamOf = { [me()] = "A" }
-    for _, n in ipairs(A) do local w = full(n) r.teamList.A[#r.teamList.A + 1] = w r.teamOf[w] = "A" end
-    for _, n in ipairs(B) do local w = full(n) r.teamList.B[#r.teamList.B + 1] = w r.teamOf[w] = "B" end
-    return r
-  end
+  local r = { state = "ROLL", max = 100, host = host, lohi = false }
   if kind == "room" then
     r.players, r.order = seat({ "Brakka", "Lune", "Odo", "Vex", "Saffi", "Gorm", "Ivy", "Pell" },
       { Brakka = 64, Lune = 100, Odo = 23, Vex = 87, Saffi = 41, Ivy = 9 }, true, nil)
@@ -147,6 +132,14 @@ local function lend(t, k, fn)
   t[k] = fn
 end
 
+--- How the real window stood, kept once whatever is staged first: one Clear puts it back after any number of stages.
+local function keepRoom()
+  local R = G.Room
+  if not ST.realRoom then
+    ST.realRoom = { shown = R.Shown(), could = R.could, picking = R.picking, tab = R.tab, small = K.DB().small }
+  end
+end
+
 local function lendBooks(view)
   local stats, debts, streaks = ST.Book()
   lend(G, "View", function() return view end)
@@ -156,7 +149,6 @@ local function lendBooks(view)
     if s then return s[1], s[2] end
     return nil, 0
   end)
-  lend(G, "BestLedger", function() return nil, 0 end)
   lend(G.Ledger, "Net", function(name)
     local owes, owed = 0, 0
     for _, d in ipairs(debts) do
@@ -209,6 +201,11 @@ end
 local function table_(kind, view, ledger)
   if inFight() then return nil, "in a fight" end
   local UI = G.UI
+  if G.Room and not ST.realRoom then                                 -- the window from before, for its own picture
+    keepRoom()
+    G.Room.Hide()
+    G.Room.lent = true
+  end
   UI:Build()
   if not UI.frame then return nil, "no window" end
   if not ST.realUI then
@@ -244,35 +241,94 @@ local function react(top, bottom)
   if b then UI:Emote(b, A.cry, 8) end
 end
 
--- THE DEATHROLL: a pretend duel, your turn
-local function duel()
-  if inFight() then return nil, "in a fight" end
-  local D = G.Deathroll
-  if not (D and D.Build) then return nil, "no deathroll" end
-  local f = D.Build()
-  if not ST.realDR then
-    ST.realDR = { game = D.game, pick = D.pick, scroll = D.scroll, shown = f:IsShown() }
+--- A whole raid at the table: you and n - 1 made-up people (Table.lua's pretend names), `rolled` of them with a die out.
+local CLASSES = { "WARRIOR", "PRIEST", "MAGE", "ROGUE", "DRUID", "HUNTER", "SHAMAN", "WARLOCK" }
+local RACES = { "Orc", "Scourge", "Troll", "Tauren" }
+function ST.Crowd(n, rolled, mine)
+  local players, order = {}, {}
+  local you = mePerson()
+  you.roll = mine
+  players[you.name], order[1] = you, you.name
+  local names = G.Table.DEMO_NAMES
+  for i = 1, n - 1 do
+    local name = names[(i - 1) % #names + 1] .. (i > #names and " Emberfall" or "")
+    players[name] = { name = name, class = CLASSES[(i * 3) % #CLASSES + 1], race = RACES[i % #RACES + 1], sex = i % 3 == 0 and 3 or 2,
+      roll = i <= rolled and (i * 37) % 97 + 2 or nil }
+    order[#order + 1] = name
   end
-  local who, foe = me(), full("Brakka")
-  D.game = { id = "studio", foe = foe, start = 1000, wager = 500, max = 412, mine = true, first = who,
-             state = "PLAY", turn = who, at = K.Now(), pretend = true,
-             rolls = { { who = who, roll = 893, max = 1000 }, { who = foe, roll = 640, max = 893 },
-                       { who = who, roll = 597, max = 640 }, { who = foe, roll = 412, max = 597 } } }
-  D.pick = nil
-  D.Refresh()
-  D.Place()
-  f:Show()
-  -- the foe is nobody the client can draw: their race's stand-in (the table's checked display ids)
-  local m, id = f.them, G.DISPLAY and G.DISPLAY.Orc and G.DISPLAY.Orc[2]
-  if m and id then
-    pcall(m.ClearModel, m)
-    pcall(m.SetDisplayInfo, m, id)
-    if m.SetPortraitZoom then pcall(m.SetPortraitZoom, m, 0) end
-    pcall(m.SetFacing, m, -(D.FACE or 0))
-    pcall(m.SetAnimation, m, G.ANIM.stand)
-  end
-  return f
+  return players, order
 end
+
+--- The round table with a crowd at it: `done` = the round is over and not paid yet.
+local function room_(n, rolled, mine, done, lohi)
+  if inFight() then return nil, "in a fight" end
+  local R, Game = G.Room, G.Game
+  if not (R and R.Build()) then return nil, "no round table" end
+  keepRoom()
+  K.DB().small = nil
+  local fields = ST.Round("room")
+  fields.players, fields.order = ST.Crowd(n, rolled, mine)
+  fields.lohi = lohi or false
+  lendBooks("3d")
+  lendGame(fields)
+  lend(R, "On", function() return true end)
+  lend(R, "Debt", function(a, b) 
+    local x = done and Game.result
+    return x and a == x.loser and b == x.winner and { from = a, to = b, amount = x.amount } or nil
+  end)
+  if done then
+    local list = R.Rolled()
+    local top, low = list[1], list[#list]
+    Game.state, Game.high, Game.low = "DONE", top.roll, low.roll
+    Game.result = { winner = top.name, loser = low.name, amount = Game.Cost(top.roll, low.roll) }
+  end
+  R.could, R.picking, R.tab = true, nil, "TABLE"
+  R.Show()
+  if not R.f:IsShown() then return nil, "the table would not open" end
+  if done and Game.result then
+    R.Emote(Game.result.winner, G.ANIM.cheer, 8)
+    R.Emote(Game.result.loser, G.ANIM.cry, 8)
+  end
+  return R.f
+end
+
+ST.Room = room_                       -- (the probe deck stages every size through it)
+
+-- THE DEATHROLL: a pretend duel, your turn; `how` = "watch" (two others play), "pick" (nobody picked yet), "won"
+local function duel(how)
+  if inFight() then return nil, "in a fight" end
+  local D, R, V = G.Deathroll, G.Room, G.Duel
+  if not (D and V and R and R.Build()) then return nil, "no deathroll" end
+  keepRoom()
+  if not ST.realDR then
+    ST.realDR = { game = D.game, pick = D.pick, watch = D.watch, looks = D.looks, own = V.own, seen = V.seen, gold = V.gold, fun = V.fun }
+  end
+  K.DB().small = nil
+  lendBooks("3d")
+  lend(R, "On", function() return true end)
+  local a, b, other = me(), full("Brakka"), full("Lune")
+  if how == "watch" then a = other end
+  lend(R, "Debt", function(from, to) return how == "won" and from == b and to == a and { from = from, to = to, amount = 500 } or nil end)
+  D.looks = { [b] = { name = b, class = "WARRIOR", race = "Orc", sex = 2 }, [other] = { name = other, class = "MAGE", race = "Troll", sex = 3 } }
+  D.pick, D.watch, D.game, V.own, V.fun = nil, nil, nil, nil, nil
+  if how == "pick" then V.gold, V.own = 500, true
+  else
+    local g = { id = "studio", foe = b, start = 1000, wager = 500, max = 412, mine = true, first = a, state = "PLAY", turn = a, at = K.Now(), pretend = true,
+      heard = GetTime(), watch = how == "watch" or nil,
+      rolls = { { who = a, roll = 893, max = 1000 }, { who = b, roll = 640, max = 893 }, { who = a, roll = 597, max = 640 }, { who = b, roll = 412, max = 597 } } }
+    if how == "won" then
+      g.rolls[5], g.rolls[6] = { who = a, roll = 38, max = 412 }, { who = b, roll = 1, max = 38 }
+      g.state, g.winner, g.loser, g.over, g.cheered = "DONE", a, b, GetTime(), true
+    end
+    if how == "watch" then D.watch = g else D.game = g end
+    V.seen = g.id
+  end
+  R.could, R.picking, R.tab = true, nil, R.DUEL
+  R.Show()
+  if not R.f:IsShown() then return nil, "the window would not open" end
+  return R.f
+end
+ST.Duel = duel                        -- (the probe deck too)
 
 --- Everything back: the real functions, the real round, the panels as they were, windows shut that were shut.
 function ST.Clear()
@@ -299,31 +355,42 @@ function ST.Clear()
     if u.shown then UI:Refresh() else UI.frame:Hide() end
   end
   ST.realUI = nil
-  local D, r = G.Deathroll, ST.realDR
-  if D and r then
-    D.game, D.pick, D.scroll = r.game, r.pick, r.scroll
-    local f = D.frame
-    if f then
-      if f.them then f.them.who = nil end        -- the stand-in goes: the next look wears the real one
-      if r.shown then D.Refresh() else f:Hide() end
-    end
+  local D, V, r = G.Deathroll, G.Duel, ST.realDR
+  if r then D.game, D.pick, D.watch, D.looks, V.own, V.seen, V.gold, V.fun = r.game, r.pick, r.watch, r.looks, r.own, r.seen, r.gold, r.fun end
+  local R, was = G.Room, ST.realRoom
+  if R and was then
+    R.lent = nil
+    R.could, R.picking = was.could, was.picking
+    R.tab = was.tab or R.tab
+    if was.small then K.DB().small = true end
+    R.Hide()
+    if was.shown then R.Show() end
   end
+  ST.realRoom = nil
   ST.realDR = nil
 end
 
 ST.SHOTS = {
-  { id = "table", title = "The table: a round of high/low",
-    caption = "A round of high/low: you stand big on the left, everyone else at the table in 3D with their rolls. Only the button you need next is lit.",
+  { id = "round-20", title = "Twenty at the table",
+    caption = "A raid of twenty at the round table: every roll is a die on the felt, the best has gold light, the worst red, and the gold in the middle grows with the gap.",
+    files = { "Room.lua" }, wait = ST.WAIT + 0.5, Stage = function() return room_(20, 13, nil) end },
+  { id = "round-won", title = "Who pays whom",
+    caption = "The round is over: what it cost and who pays, in big gold words. The gold slides to the winner once it is paid.",
+    files = { "Room.lua" }, wait = ST.WAIT + 0.5, Stage = function() return room_(10, 9, 58, true) end },
+  { id = "cards-40", title = "Forty people: cards",
+    caption = "More than twenty people turn into cards: the best big on the left, the worst on the right, everybody else in order between them.",
+    files = { "Room.lua" }, wait = ST.WAIT, Stage = function() return room_(40, 31, nil) end },
+  { id = "table", title = "The table: a round of Hi-Lo",
+    caption = "A round of Hi-Lo: you stand big on the left, everyone else at the table in 3D with their rolls. Only the button you need next is lit.",
     files = { "BiSGamba.lua" }, wait = ST.WAIT,
     Stage = function()
       local f, why = table_("roll", "3d", false)
       if f then react("Lune", nil) end
       return f, why
     end },
-  { id = "team-game", title = "The team game",
-    caption = "The team game: the sides dealt at random, each side's rolls added up over it, your team against theirs.",
-    files = { "BiSGamba.lua" }, wait = ST.WAIT,
-    Stage = function() return table_("team", "3d", false) end },
+  { id = "lo-hi", title = "Lo-Hi: the lowest roll wins",
+    caption = "The other way round: in a Lo-Hi round the lowest roll has the gold light, and the highest pays.",
+    files = { "Room.lua" }, wait = ST.WAIT + 0.5, Stage = function() return room_(8, 6, nil, nil, true) end },
   { id = "table-room", title = "Around the round table",
     caption = "The round table: everyone at the round standing in 3D around one table, rolls over their heads. You stand at the front.",
     files = { "BiSGamba.lua", "Table.lua" }, wait = ST.WAIT + 0.5,
@@ -340,10 +407,15 @@ ST.SHOTS = {
       if f then react("Vex", "Pell") end
       return f, why
     end },
-  { id = "deathroll", title = "Deathroll",
-    caption = "Deathroll, one on one: you on the left, your opponent on the right, every roll out of the last one. Whoever rolls a 1 pays.",
-    files = { "Deathroll.lua" }, wait = ST.WAIT,
-    Stage = duel },
+  { id = "deathroll", title = "Deathroll, face to face",
+    caption = "Deathroll, one on one: face to face, the number to roll between you, every roll out of the last one. Whoever rolls the 1 pays.",
+    files = { "Duel.lua", "Deathroll.lua" }, wait = ST.WAIT + 0.5, Stage = function() return duel() end },
+  { id = "deathroll-watch", title = "Watching a deathroll",
+    caption = "Two others play a deathroll: with the Gamba window open you watch every roll.",
+    files = { "Duel.lua" }, wait = ST.WAIT + 0.5, Stage = function() return duel("watch") end },
+  { id = "deathroll-won", title = "A deathroll, over",
+    caption = "The 1 fell: the winner cheers, and the window says who pays whom.",
+    files = { "Duel.lua" }, wait = ST.WAIT + 0.5, Stage = function() return duel("won") end },
 }
 
 --- The list for BiS Studio: copies of the words, the real functions (each Clear is ST.Clear).

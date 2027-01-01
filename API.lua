@@ -15,7 +15,8 @@
 -- Names are as BiS Gamba keeps them: the realm-less name ("Kumlust"; Forever's whole "Name Surname").
 -- A caller may pass "Name-Realm"; the realm is dropped. Gold is whole gold (not copper). Times are
 -- GetServerTime() seconds. The board follows the player's own scope setting ("guild" = rounds played
--- among guildmates only, "all" = every round).
+-- among guildmates only, "all" = every round). A round counts when this client saw it in chat, or when two
+-- different people who saw it say the same (Witness.lua): one person's word is never in any of these answers.
 --
 -- A record (Leaderboard, Standing):
 --   { name =, net = (gold won minus lost), wins =, losses =, games =, best = (biggest win),
@@ -62,10 +63,11 @@
 --   UnregisterCallback(owner, event) -> true.
 --   "BiSGamba_RoundEnded": a round was settled and is new to this client (hosted here, or watched
 --     at somebody else's table). payload = { id =, winner =, loser =, amount =, high = (the winning
---     roll), low = (the paying roll), max =, host =, at = } - a copy for each listener.
+--     roll), low = (the paying roll), max =, host =, at =, kind = "hilo" | "lohi" (the lowest roll wins; since
+--     version 3; a deathroll has mode = "dr" instead) } - a copy for each listener.
 --------------------------------------------------------------------------------
 
-local API = { major = 1, version = 2 }
+local API = { major = 1, version = 3 }
 BiSGambaAPI = API
 
 local function Gamba()

@@ -81,6 +81,8 @@ end
 function Frame:SetFontObject(fo) if type(fo) == "table" and fo.size then self.size = fo.size end end
 -- the real client moves the frame; a no-op here left a moved button measured under its old parent
 function Frame:SetParent(p) self.parent = p end
+function Frame:CreateLine() return newFrame("Line", nil, self) end
+function Frame:CreateMaskTexture() return newFrame("MaskTexture", nil, self) end
 function Frame:CreateAnimationGroup() return newFrame("AnimationGroup", nil, self) end
 function Frame:CreateAnimation() return newFrame("Animation", nil, self) end
 function Frame:SetShown(v) self.shown = v and true or false end
@@ -452,11 +454,12 @@ do
 end
 assert(#TOC >= 2, "the TOC lists files")
 -- Deathroll.lua (16 Oct 2026) and Table.lua (20 Oct) build on BiSGamba.lua's kit, so they come straight after it
--- DeckApp.lua (22 Nov 2026): the phone's app, after the table, before the API
+-- Tell.lua (1 Jan 2027): what Gamba has, said once for every device, after the window, before the API
 -- Studio.lua (12 Dec 2026): BiS Studio's shot list, after every window it stages, before the API that hands it out
-assert(TOC[#TOC - 5] == "BiSGamba.lua" and TOC[#TOC - 4] == "Deathroll.lua" and TOC[#TOC - 3] == "Table.lua"
-  and TOC[#TOC - 2] == "DeckApp.lua" and TOC[#TOC - 1] == "Studio.lua" and TOC[#TOC] == "API.lua",
-  "BiSGamba.lua, then Deathroll.lua, Table.lua, DeckApp.lua and Studio.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
+-- Room.lua (31 Dec 2026): the round table, in front of the window from before
+assert(TOC[#TOC - 9] == "BiSGamba.lua" and TOC[#TOC - 8] == "Witness.lua" and TOC[#TOC - 7] == "Deathroll.lua" and TOC[#TOC - 6] == "Table.lua" and TOC[#TOC - 5] == "Room.lua" and TOC[#TOC - 4] == "Duel.lua"
+  and TOC[#TOC - 3] == "Setup.lua" and TOC[#TOC - 2] == "Tell.lua" and TOC[#TOC - 1] == "Studio.lua" and TOC[#TOC] == "API.lua",
+  "BiSGamba.lua, then Deathroll.lua, Table.lua, Tell.lua and Studio.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
 for _, f in ipairs(TOC) do
   local fn = assert(loadfile(f), "TOC lists a file that does not exist: " .. f)
   fn("BiSGamba")
@@ -501,16 +504,20 @@ do
 end
 
 -- a save from before dbver existed at all: every migration still has to run
-BiSGambaDB = { stats = { Oldtimer = 250 }, view = "table", autoJoin = true, wager = 100 }
+-- (classic: everything below this line tests the window from before; the round table has dev/room_tests.lua, run at the foot)
+BiSGambaDB = { classic = true, stats = { Oldtimer = 250 }, view = "table", autoJoin = true, wager = 100 }
 fire("ADDON_LOADED", "BiSGamba")
 fire("PLAYER_LOGIN")
+SlashCmdList.BISGAMBA("scope pug")
 check(type(BiSGambaDB.stats.Oldtimer) == "table" and BiSGambaDB.stats.Oldtimer.net == 250,
   "old net-only stats survive the upgrade")
 check(BiSGambaDB.base.Oldtimer and BiSGambaDB.base.Oldtimer.net == 250,
   "and are carried over as the base the rounds build on")
+SlashCmdList.BISGAMBA("scope guild")
+check(BiSGambaDB.stats.Oldtimer == nil, "but a total nobody knows the guild of is off the guild's board")
 check(BiSGambaDB.view == "3d", "the dead table view is migrated away - to 3D, the default since dbver 7")
 check(BiSGambaDB.autoJoin == false, "autojoin migrated off")
-check(BiSGambaDB.dbver == 8, "stamped with the current version")
+check(BiSGambaDB.dbver == 9, "stamped with the current version")
 check(BiSGambaDB.soundChannel == "SFX", "the cues moved off the master channel")
 -- FOREVER 1.0 (dbver 8): an EXISTING save keeps what it had - these three were on for it (never stored), and stay on
 check(BiSGambaDB.autoOpen == true and BiSGambaDB.sound == true and BiSGambaDB.whisper == true,
@@ -535,8 +542,8 @@ check(G.ParseRoll("You have learned a new spell.") == nil, "non-roll ignored")
 ---------------------------------------------------------------- round 1: plain high/low
 SlashCmdList.BISGAMBA("start 200")
 check(G.Game.state == "JOIN" and G.Game.max == 200, "table open /200")
-check(said[#said]:find("HIGH / LOW") and said[#said]:find("/roll 200") and said[#said]:find("up to 199g")
-  and said[#said]:find("1 to join"), "the opening line names the game, the range and the stakes: " .. said[#said])
+check(said[#said - 1] == "RAID: Gamba 200g, Hi-Lo: type 1 to join", "the opening line: the gold, the game, how to join: " .. said[#said - 1])
+check(said[#said] == "RAID: 1", "and the host's own 1 stands under it, like everybody's: " .. said[#said])
 check(G.UI.frame.shown, "window shown")
 fire("CHAT_MSG_RAID", "1", "Dps2-Dreamscythe")
 fire("CHAT_MSG_RAID", " 1 ", "Kumsecration")
@@ -551,22 +558,33 @@ fire("CHAT_MSG_RAID", "in", "Dps1"); check(G.Game.players.Dps1 ~= nil, "in joins
 G.UI.startBtn.scripts.OnClick()
 check(G.Game.state == "ROLL", "rolling")
 fitsIn(BiSGambaFrame, "the table, rolls out")
--- a roll in the wrong range is ignored, and the person is told once in chat
+-- a roll in the wrong range is ignored; the raid hears nothing, the host's own window says it, once
+local asides, realEvent = {}, G.UI.Event
+G.UI.Event = function(ui, text, colour) asides[#asides + 1] = text; return realEvent(ui, text, colour) end
+check(said[#said] == "RAID: 4 in: /roll 200 now", "the door shuts with one line: who is in, what to roll: " .. said[#said])
+local quiet = #said
 fire("CHAT_MSG_SYSTEM", "Kumlust rolls 99 (1-100)")
-check(G.Game.players.Kumlust.roll == nil, "wrong range ignored")
-check(said[#said]:find("rolled /roll 100 · table is /roll 200"), "wrong range nudge: " .. said[#said])
 fire("CHAT_MSG_SYSTEM", "Kumlust rolls 98 (1-100)")
-check(not said[#said]:find("rolls 98") and select(2, said[#said]:gsub("rolled /roll", "")) == 1, "nudged only once")
-SlashCmdList.BISGAMBA("nudge")
-check(said[#said]:find("waiting on") and said[#said]:find("Dps2"), "nudge names stragglers: " .. said[#said])
+check(G.Game.players.Kumlust.roll == nil, "wrong range ignored")
+check(#said == quiet and #asides == 1 and asides[1]:find("Kumlust rolled /roll 100, the table is /roll 200", 1, true), "wrong range: the host alone hears it, once: " .. tostring(asides[1]))
+-- THE HOST CALLS THE MISSING (Arn, 31 Dec): the key that was the last call, once the rolls are out
+G.UI:Refresh()
+check(strip(G.UI.callBtn.text.text_) == "call 4 missing" and G.UI.callBtn.hot and not G.UI.callBtn.off, "the key counts them: " .. strip(G.UI.callBtn.text.text_))
+G.UI.callBtn.scripts.OnClick()
+check(#said == quiet + 1 and said[#said] == "RAID: Still to roll: Kumlust, Dps2, Kumsecration, Dps1", "one line names them: " .. said[#said])
+check(strip(G.UI.callBtn.text.text_) == "called" and G.UI.callBtn.off, "pressed, it says so and rests")
+G.UI.callBtn.scripts.OnClick(); G.Game.CallMissing(); SlashCmdList.BISGAMBA("nudge")
+check(#said == quiet + 1, "leaning on it says nothing more, nor does the slash command")
+_G.__now = GetTime() + 11
+G.UI:Refresh()
+check(G.UI.callBtn.hot and not G.UI.callBtn.off, "ten seconds later it can be pressed again")
 G.UI.rollBtn.scripts.OnClick()
 check(rolled[#rolled][1] == 1 and rolled[#rolled][2] == 200, "roll button rolls 1-200")
 fire("CHAT_MSG_SYSTEM", "Kumlust rolls 150 (1-200)")
 fire("CHAT_MSG_SYSTEM", "Kumlust rolls 3 (1-200)")
 check(G.Game.players.Kumlust.roll == 150, "first roll counts")
-check(said[#said]:find("already rolled 150 · first roll counts"), "re-roller told: " .. said[#said])
 fire("CHAT_MSG_SYSTEM", "Kumlust rolls 200 (1-200)")
-check(G.Game.players.Kumlust.roll == 150 and select(2, said[#said]:gsub("already rolled", "")) == 1 and not said[#said]:find("200 ·"), "told once, still 150")
+check(G.Game.players.Kumlust.roll == 150 and #said == quiet + 1 and #asides == 2 and asides[2]:find("the first 150 counts", 1, true), "a second roll: the host alone hears it, once: " .. tostring(asides[2]))
 fire("CHAT_MSG_SYSTEM", "Dps2 rolls 20 (1-200)")
 fire("CHAT_MSG_SYSTEM", "Dps1 rolls 180 (1-200)")
 -- CHAT GOES SECRET during a chat lockdown on Forever: the text and the sender arrive as values
@@ -608,7 +626,8 @@ check(G.Game.players.Dps4 == nil, "not even with autojoin on - the table is shut
 SlashCmdList.BISGAMBA("autojoin")
 fire("CHAT_MSG_RAID", "1", "Dps4")
 check(G.Game.players.Dps4 == nil, "and typing 1 does not get them in")
-check(saidHas("the rolls are already out"), "they are told why: " .. tostring(saidHas("already out")))
+check(asides[#asides]:find("came too late", 1, true) and not saidHas("came too late"), "a late 1: the host hears it, the raid does not: " .. tostring(asides[#asides]))
+G.UI.Event = realEvent
 fire("CHAT_MSG_SYSTEM", "Kumsecration rolls 77 (1-200)")
 check(G.Game.state == "ROLL", "grace period holds")
 runTimers()
@@ -884,7 +903,7 @@ fire("CHAT_MSG_SYSTEM", "Kumsecration rolls 7 (1-100)")
 runTimers()
 check(G.Game.state == "ROLL", "an all-square round goes back to rolling, not DONE")
 check(G.Game.players.Kumlust.roll == nil and G.Game.players.Dps2.roll == nil, "everyone's roll is cleared")
-check(saidHas("everybody rolled 7 · everyone reroll /roll 100"), "and it says so: " .. tostring(saidHas("reroll")))
+check(saidHas("^RAID: Everybody rolled 7: everyone /roll 100 again$"), "and it says so: " .. tostring(saidHas("again")))
 check(sent("REDO"), "clients told to reroll")
 check(G.Game.result == nil, "no result was booked")
 -- and the rerolled numbers settle it normally
@@ -1053,7 +1072,49 @@ SlashCmdList.BISGAMBA("end")
 check(G.Game.state == "DONE", "settled on end")
 check(G.Game.result.winner == "Dps2" and G.Game.result.loser == "Kumsecration",
   "the one who never rolled pays, not the low roller: " .. tostring(G.Game.result.loser))
-check(saidHas("never rolled · forfeit") ~= nil, "and it is announced")
+check(said[#said] == "RAID: Dps2 80, Kumsecration never rolled: Kumsecration owes Dps2 80g", "one line: never rolled, who owes whom, how much: " .. said[#said])
+-- two tied at the top and two who never rolled: the tie is rolled off, and the missing get no second chance
+SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 100")
+fire("CHAT_MSG_RAID", "1", "Dps2"); fire("CHAT_MSG_RAID", "1", "Kumsecration"); fire("CHAT_MSG_RAID", "1", "Dps1")
+SlashCmdList.BISGAMBA("go")
+fire("CHAT_MSG_SYSTEM", "Kumlust rolls 80 (1-100)"); fire("CHAT_MSG_SYSTEM", "Dps2 rolls 80 (1-100)")
+SlashCmdList.BISGAMBA("end")
+check(G.Game.state == "TIE" and said[#said] == "RAID: Tie on 80: Dps2, Kumlust /roll 100 again", "a tie says who rolls again: " .. said[#said])
+check(G.Game.Callable() == 2 and not G.Game.CallRest(), "and the host can call those two")
+fire("CHAT_MSG_SYSTEM", "Kumlust rolls 10 (1-100)"); fire("CHAT_MSG_SYSTEM", "Dps2 rolls 90 (1-100)")
+runTimers()
+check(G.Game.state == "DONE" and said[#said] == "RAID: Dps2 80, Dps1 never rolled: Dps1 owes Dps2 80g", "one of the missing pays, no tiebreak between them: " .. said[#said])
+-- a tiebreak nobody rolls: the host ends it, and it ends
+SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 100")
+fire("CHAT_MSG_RAID", "1", "Dps2"); fire("CHAT_MSG_RAID", "1", "Dps1")
+SlashCmdList.BISGAMBA("go")
+fire("CHAT_MSG_SYSTEM", "Kumlust rolls 80 (1-100)"); fire("CHAT_MSG_SYSTEM", "Dps2 rolls 12 (1-100)"); fire("CHAT_MSG_SYSTEM", "Dps1 rolls 12 (1-100)")
+runTimers()
+check(G.Game.state == "TIE", "tied at the bottom")
+SlashCmdList.BISGAMBA("end")
+check(G.Game.state == "DONE" and said[#said] == "RAID: Kumlust 80, Dps1 12 and no second roll: Dps1 owes Kumlust 68g", "ended, and it says why: " .. said[#said])
+-- too few rolls to settle: the record says it came to nothing
+SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 100"); fire("CHAT_MSG_RAID", "1", "Dps2")
+SlashCmdList.BISGAMBA("go"); fire("CHAT_MSG_SYSTEM", "Dps2 rolls 12 (1-100)")
+local owedNow = #BiSGambaDB.debts
+SlashCmdList.BISGAMBA("end")
+check(said[#said] == "RAID: " .. G.Game.OFF and #BiSGambaDB.debts == owedNow, "one roll is no round: " .. said[#said])
+-- twenty missing with long names still fit the 255 letters a chat line can hold
+do
+  local keep = { G.Game.order, G.Game.players, G.Game.state, G.Game.calledAt }
+  local o, p = {}, {}
+  for i = 1, 20 do local n = "Longfirstname Surname" .. i; o[i] = n; p[n] = { name = n } end
+  G.Game.order, G.Game.players, G.Game.state, G.Game.calledAt = o, p, "ROLL", nil
+  check(G.Game.CallMissing() and #said[#said] <= 255 and said[#said]:find("%+%d+ more$"), "twenty long names: " .. #said[#said])
+  G.Game.order, G.Game.players, G.Game.state, G.Game.calledAt = keep[1], keep[2], keep[3], keep[4]
+end
+-- called off: said only when somebody else had already typed a 1
+SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 100")
+local lone = #said
+SlashCmdList.BISGAMBA("end")
+check(#said == lone, "alone at the table, closing it says nothing")
+SlashCmdList.BISGAMBA("start 100"); fire("CHAT_MSG_RAID", "1", "Dps2"); SlashCmdList.BISGAMBA("end")
+check(said[#said] == "RAID: Gamba called off, nobody owes anything", "with somebody in, the record says it came to nothing: " .. said[#said])
 SlashCmdList.BISGAMBA("reset")
 
 ---------------------------------------------------------------- a host who vanishes frees the table
@@ -1088,6 +1149,7 @@ SlashCmdList.BISGAMBA("reset")
 ---------------------------------------------------------------- crafted messages are refused
 SlashCmdList.BISGAMBA("reset")
 BiSGambaDB.debts = {}
+G.Witness.ones, G.Witness.rolls = {}, {}                 -- (the clock stands still here: a 1 of the test before is not one of this)
 -- a stranger who opens a table then declares a result cannot write a debt
 from("Dps2", "OPEN", "100")
 from("Dps2", "DONE", "Dps2", "Kumlust", "999", "100", "1")
@@ -1119,8 +1181,9 @@ check(chat[#chat]:find("rolls haven't been called yet"), "and says why: " .. las
 check(G.Game.state == "JOIN", "still just open")
 fire("CHAT_MSG_RAID", "1", "Dps2")
 -- last call
+local beforeCall = #said
 G.UI.callBtn.scripts.OnClick()
-check(said[#said]:find("last call · 10s") and said[#said]:find("/roll 100"), "last call announced: " .. said[#said])
+check(#said == beforeCall + 1 and said[#said] == "RAID: Last call: type 1 to join, rolls in 10 seconds", "the last call is one line in the chat, for who has no addon: " .. said[#said])
 check(G.Game.Countdown() ~= nil and G.Game.state == "JOIN", "counting down, table still open")
 runTimers(1)                       -- drain the comm queue, leave the countdown ticking
 check(sent("CALL\t10"), "clients told about the countdown")
@@ -1162,8 +1225,8 @@ check(not G.Game.Seated() and G.Game.IsHost() and G.Game.state == "JOIN", "host 
 check(not G.UI.joinBtn.off and G.UI.joinBtn.hot and G.UI.leaveBtn.off, "out: join lights up, leave goes dim")
 fire("CHAT_MSG_RAID", "1", "Dps2"); fire("CHAT_MSG_RAID", "1", "Kumsecration")
 SlashCmdList.BISGAMBA("go")
-check(said[#said]:find("rolls open") and said[#said]:find("HIGH / LOW") and said[#said]:find("/roll 100 now"),
-  "the go line says the rolls are open and what the game is: " .. said[#said])
+check(said[#said] == "RAID: 2 in: /roll 100 now", "the go line counts who is in, without the host who sat out: " .. said[#said])
+check(saidHas("^RAID: %-1$"), "and the host's -1 stands in the chat")
 check(G.Game.state == "ROLL" and G.Game.players.Kumlust == nil, "rolls called without the host at the table")
 check(G.UI.rollBtn.off, "host who sat out cannot roll")
 fire("CHAT_MSG_SYSTEM", "Dps2 rolls 80 (1-100)")
@@ -1494,30 +1557,6 @@ check(G.Stat("Kumlust").net == 20 and G.Stat("Kumlust").wins == 1 and G.Stat("Ku
 -- the same round again changes nothing, however it arrives
 check(G.AddRound("Kumlust:1", { at = 100, max = 100, winner = "Kumlust", loser = "Dps2", amount = 30, g = "The Lanterns" }) == false, "a repeat is ignored")
 check(G.Stat("Kumlust").net == 20, "and the board does not move")
--- somebody who was there for a round we missed
-addon = {}
-from("Dps2", "IDS", "Kumlust:1", "Dps2:7", "Kumlust:2")
-runTimers()
-check(sent("NEED\tDps2:7"), "we ask only for the one we lack: " .. tostring(sent("NEED")))
-from("Dps2", "ROUND", "Dps2:7|300|100|Dps2|Kumsecration|45|Dps2|The Lanterns")
-check(G.Stat("Dps2").net == 25 and G.Stat("Dps2").games == 3 and G.Stat("Kumsecration").net == -45, "the missing round is folded in")
-check(chat[#chat]:find("picked up 1 round"), "and it says so: " .. lastChat())
--- asked for ours, we hand them over
-addon = {}
-from("Kumsecration", "SYNC")
-runTimers()
-check(sent("IDS"), "we answer a sync with our ids")
-addon = {}
-from("Kumsecration", "NEED", "Kumlust:2")
-runTimers()
-local r = sent("ROUND")
-check(r and r:find("Kumlust:2|") and r:find("|Dps2|Kumlust|10|"), "and post the round itself: " .. tostring(r))
-check(r and r:find("The Lanterns"), "with the guild it was played in")
--- an unsolicited round we never asked for is ignored: no poisoning our ledger
-local kNet = G.Stat("Kumlust").net
-from("Dps2", "ROUND", "Kumlust:1|100|100|Dps2|Kumlust|999|Kumlust|The Lanterns")
-check(G.Stat("Kumlust").net == kNet, "an unsolicited round is ignored - the ledger is not poisoned")
-check(BiSGambaDB.rounds["Kumlust:1"].amount == 30, "and the real round is untouched")
 -- a real round stamps an id and broadcasts it
 addon = {}
 SlashCmdList.BISGAMBA("start 100")
@@ -1527,8 +1566,9 @@ fire("CHAT_MSG_SYSTEM", "Kumlust rolls 90 (1-100)")
 fire("CHAT_MSG_SYSTEM", "Dps2 rolls 40 (1-100)")
 runTimers()
 local done = sent("DONE")
-check(done and done:find("Kumlust:3"), "the settled round carries its id: " .. tostring(done))
-check(BiSGambaDB.rounds["Kumlust:3"], "and lands in the ledger")
+local newId = done and done:match("([^\t]+:%d+%-%d+)")
+check(newId, "the settled round carries its id: " .. tostring(done))
+check(newId and BiSGambaDB.rounds[newId], "and lands in the ledger")
 -- a pug round must not touch the guild board
 G.AddRound("Kumlust:9", { at = 400, max = 100, winner = "Kumlust", loser = "Dps3", amount = 1000, host = "Kumlust" })
 check(G.Stat("Dps3").games == 0, "a pug round is off the guild board")
@@ -1550,90 +1590,14 @@ check(done2 and done2:find("The Lanterns"), "the DONE carries the guild: " .. to
 SlashCmdList.BISGAMBA("rounds")
 -- wiping needs to be meant
 SlashCmdList.BISGAMBA("wipestats")
-check(next(BiSGambaDB.rounds) ~= nil and chat[#chat]:find("wipe theirs too"), "wipestats spells out the options: " .. lastChat())
+check(next(BiSGambaDB.rounds) ~= nil and chat[#chat]:find("wipestats yes"), "wipestats says what it does first: " .. lastChat())
 SlashCmdList.BISGAMBA("wipestats yes")
-check(next(BiSGambaDB.rounds) == nil and next(BiSGambaDB.stats) == nil and BiSGambaDB.seq == 0, "and then wipes everything")
+check(next(BiSGambaDB.rounds) == nil and next(BiSGambaDB.stats) == nil and BiSGambaDB.seq > 0, "and then empties it; the counter goes on, so no id comes twice")
 check(#G.Board() == 0, "board is empty")
 SlashCmdList.BISGAMBA("reset")
 
----------------------------------------------------------------- adopting a fuller ledger
-SlashCmdList.BISGAMBA("reset")
-BiSGambaDB.rounds, BiSGambaDB.base, BiSGambaDB.stats, BiSGambaDB.seq = {}, {}, {}, 0
-G.Rebuild()
-G.AddRound("Kumlust:1", { at = 10, max = 100, winner = "Kumlust", loser = "Dps2", amount = 5, host = "Kumlust", g = "The Lanterns" })
-G.UI:Show(); if not G.UI.boardPanel.shown then G.UI:ToggleBoard() end
-check(not G.UI.adoptBtn.shown, "no adopt button when nobody has more than us")
--- somebody answers a sync with a bigger ledger
-from("Dps2", "SIZE", "42")
-G.UI:Refresh()
-local who, n = G.BestLedger()
-check(who == "Dps2" and n == 42, "we notice who holds the most")
-check(G.UI.adoptBtn.shown, "and the button appears")
--- adopting asks first, and does not touch anything until the whole thing lands
-popup = nil; addon = {}
-G.UI.adoptBtn.scripts.OnClick()
-check(popup and popup.text:find("Replace your BiS Gamba ledger with Dps2"), "it asks: " .. tostring(popup and popup.text))
-check(BiSGambaDB.rounds["Kumlust:1"], "nothing gone yet")
-acceptPopup(); runTimers(1)
-check(sent("GIVEALL"), "we ask them for the lot")
-check(BiSGambaDB.rounds["Kumlust:1"], "and still keep ours while it is in flight")
--- a transfer that stops halfway must not destroy what we have
-from("Dps2", "ALL", "Dps2:1|20|100|Dps2|Kumsecration|11|Dps2|The Lanterns")
-from("Dps2", "ALLEND", "9")
-check(BiSGambaDB.rounds["Kumlust:1"], "a short transfer is refused")
-check(chat[#chat]:find("keeping yours"), "and says why: " .. lastChat())
--- a complete one replaces ours
-G.UI.adoptBtn.scripts.OnClick(); acceptPopup(); runTimers(1)
-from("Dps2", "ALL",
-  "Dps2:1|20|100|Dps2|Kumsecration|11|Dps2|The Lanterns",
-  "Dps2:2|30|100|Kumsecration|Dps2|4|Dps2|The Lanterns")
-from("Dps2", "ALLEND", "2")
-check(BiSGambaDB.rounds["Kumlust:1"] == nil, "ours is gone")
-check(BiSGambaDB.rounds["Dps2:1"] and BiSGambaDB.rounds["Dps2:2"], "theirs is in")
-check(G.Stat("Dps2").net == 11 - 4 and G.Stat("Kumsecration").net == 4 - 11, "board rebuilt from theirs")
-check(chat[#chat]:find("adopted Dps2's ledger %- 2 rounds"), "and it says so: " .. lastChat())
--- and we hand ours over when asked
-addon = {}
-from("Kumsecration", "GIVEALL")
-runTimers(1)
-local all = sent("ALL")
-check(all and all:find("Dps2:1|"), "we send our whole ledger on request: " .. tostring(all))
-check(sent("ALLEND\t2"), "with a count to check against")
-G.UI:ToggleBoard()
-SlashCmdList.BISGAMBA("reset")
-
----------------------------------------------------------------- wiping the board for everyone
-SlashCmdList.BISGAMBA("reset")
-BiSGambaDB.rounds, BiSGambaDB.base, BiSGambaDB.stats, BiSGambaDB.seq = {}, {}, {}, 0
-G.AddRound("Kumlust:1", { at = 100, max = 100, winner = "Kumlust", loser = "Dps2", amount = 30, host = "Kumlust", g = "The Lanterns" })
-check(G.Stat("Kumlust").net == 30, "a round on the books")
--- the button asks before it does anything
-popup = nil; addon = {}
-G.UI:ToggleBoard()
-G.UI.wipeBtn.scripts.OnClick()
-check(popup ~= nil and popup.text:find("for everyone"), "reset all asks first")
-check(G.Stat("Kumlust").net == 30, "and nothing is gone yet")
-acceptPopup(); runTimers()
-check(next(BiSGambaDB.rounds) == nil and #G.Board() == 0, "then it wipes ours")
-check(sent("WIPE"), "and tells everyone else")
--- on the other end it is a request, not an order
-G.AddRound("Dps2:2", { at = 100, max = 100, winner = "Dps2", loser = "Kumlust", amount = 40, host = "Dps2", g = "The Lanterns" })
-popup = nil
-from("Dps2", "WIPE")
-check(popup ~= nil and popup.text:find("Dps2 is resetting"), "a wipe from someone else asks: " .. tostring(popup and popup.text))
-check(next(BiSGambaDB.rounds) ~= nil, "and changes nothing until it is accepted")
-acceptPopup()
-check(next(BiSGambaDB.rounds) == nil, "accepting wipes ours too")
--- debts are not a scoreboard: they survive
-G.Ledger.Clear("Kumlust", "Dps2"); G.Ledger.Clear("Dps2", "Kumlust")
-G.Ledger.Add("Kumlust", "Dps2", 60)
-from("Dps2", "WIPE"); acceptPopup()
-check(select(1, G.Ledger.Net("Kumlust")) == 60, "a wipe leaves debts alone")
-G.Ledger.Clear("Kumlust", "Dps2")
-G.UI:ToggleBoard()
-SlashCmdList.BISGAMBA("reset")
-
----------------------------------------------------------------- leaderboard, crown and effects
+---------------------------------------------------------------- leaderboard, crown and effects (the pug board: made-up totals have no guild)
+SlashCmdList.BISGAMBA("scope pug")
 SlashCmdList.BISGAMBA("reset")
 BiSGambaDB.stats, BiSGambaDB.rounds = {}, {}
 BiSGambaDB.base = {
@@ -1684,6 +1648,7 @@ check(G.Stat("Kumsecration").net == -60 and G.Stat("Kumsecration").losses == 1, 
 check(G.Stat("Kumlust").best == 80, "best win remembered")
 check(G.Stat("Kumsecration").worst == 80, "worst loss remembered")
 check(G.Stat("Dps2").games == 5, "the middle roller's record is untouched")
+SlashCmdList.BISGAMBA("scope guild")
 G.UI:ToggleBoard()
 SlashCmdList.BISGAMBA("reset")
 
@@ -1711,11 +1676,6 @@ G.UI:Show()
 inCombat = true; fire("PLAYER_REGEN_DISABLED")
 inCombat = false; fire("PLAYER_REGEN_ENABLED")
 check(not G.UI.frame.shown, "and it does not come back after combat")
--- nor do other people's pop-ups
-popup = nil
-from("Dps2", "WIPE")
-check(popup == nil, "somebody else's reset does not pop up")
-check(chat[#chat]:find("wipestats yes"), "it tells you instead: " .. lastChat())
 -- but everything you click still works
 G.UI:Show()
 check(G.UI.frame.shown, "you can still open it yourself")
@@ -2428,10 +2388,10 @@ check(select(2, G.Ledger.Net("Kumlust")) == owedMe - gnome, "manual paid")
 SlashCmdList.BISGAMBA("flat")
 check(BiSGambaDB.payDiff == false, "flat toggle")
 SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 250")
-check(said[#said]:find("250g flat"), "flat mode says the full wager: " .. said[#said])
+check(said[#said - 1] == "RAID: Gamba 250g flat, Hi-Lo: type 1 to join", "flat mode says the full wager: " .. said[#said])
 SlashCmdList.BISGAMBA("flat")
 SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 250")
-check(said[#said]:find("up to 249g"), "difference mode gives the worst case: " .. said[#said])
+check(said[#said - 1] == "RAID: Gamba 250g, Hi-Lo: type 1 to join", "difference mode, the plain line: " .. said[#said])
 SlashCmdList.BISGAMBA("flat")
 SlashCmdList.BISGAMBA("start 310")
 fire("CHAT_MSG_RAID", "1", "Dps2")
@@ -2697,11 +2657,11 @@ do
   check(#bad == 0, "no user-facing text says /gamba as the command to type: " .. table.concat(bad, ", "))
 end
 
----------------------------------------------------------------- the team game (17 Oct 2026)
--- Arn: "open a team game, people join and only works if even number of players play, the game auto
--- randomizes them into teams, if wager 100 it tell them what each team member has to roll ... losing
--- team pays winning team"; "each loser pays one winner"; "both teams roll again"; the audible:
--- "round up or down on what ever the wager is divisible evenly ... what ever is closer"
+---------------------------------------------------------------- an ended table, and a team game from an older Gamba
+local function owes(from, to)
+  for _, d in ipairs(BiSGambaDB.debts) do if d.from == from and d.to == to then return d.amount end end
+  return 0
+end
 do
   -- "LAST CALL 0" ON AN IDLE TABLE (Arn's screenshot, 17 Oct): a table ended mid-countdown kept it
   SlashCmdList.BISGAMBA("reset")
@@ -2714,99 +2674,70 @@ do
   check(strip(G.UI.callBtn.text.text_) == "last call", "the button says last call, not \"last call 0\"")
   runTimers()
 
-  -- the audible's arithmetic, against his own examples
-  check(G.Game.Split(100, 5) == 20, "100, 5 a side: everyone rolls 20")
-  check(G.Game.Split(100, 3) == 33, "100, 3 a side: 99, not 102 - the closer")
-  check(G.Game.Split(10, 3) == 3, "10, 3 a side: 9, not 12")
-  check(G.Game.Split(101, 2) == 51, "101, 2 a side: 100 and 102 are as close - up, 102")
-  check(G.Game.Split(104, 3) == 35, "104, 3 a side: 105 is closer than 102")
-
+  -- TEAMS ARE GONE (Arn, 31 Dec 2026: "we take off teams"): one opened by an older Gamba seats nobody here, and is no error
   inRaid = true
   SlashCmdList.BISGAMBA("reset")
-  BiSGambaDB.debts = {}
-  G.UI:Show()
+  for _, m in ipairs({ { "OPEN", "100", "T" }, { "JOIN", "Dps2" }, { "JOIN", "Kumlust" }, { "TEAMS", "50", "100" }, { "TM", "Dps2", "A" }, { "GO" },
+    { "ROLL", "Dps2", "40" }, { "TDONE", "Dps2", "Kumlust", "20", "70", "30", "Dps2:t1", "-" } }) do from("Dps2", unpack(m)) end
+  check(G.Game.state == "IDLE" and #G.Game.order == 0 and owes("Kumlust", "Dps2") == 0, "an older Gamba's team game: no table, nothing owed")
+  check(lastChat():find("only the older Gamba plays those", 1, true), "and one line for you says why")
+end
+
+---------------------------------------------------------------- LO-HI (31 Dec 2026)
+do
   local keepDiff = BiSGambaDB.payDiff
   BiSGambaDB.payDiff = true
-  local before = #said
-  SlashCmdList.BISGAMBA("team 101")
-  check(G.Game.team and G.Game.state == "JOIN" and G.Game.max == 101, "a team table opens at its wager")
-  check(table.concat(said, "\n", before + 1):find("TEAM ROLL", 1, true), "and says so in chat")
-  fire("CHAT_MSG_RAID", "1", "Dps2"); fire("CHAT_MSG_RAID", "1", "Kumsecration")
-  check(#G.Game.order == 3, "three in")
-  -- A ONE-SECOND BAR WHEN SOMEBODY SITS DOWN (Arn: "a new person joins, a small progress bar fast
-  -- like 1 second, determining team etc.")
-  check(G.UI.prog.shown and G.UI.progFor == 1, "a join runs a one-second bar")
-  check(strip(G.UI.status.text_):find("Kumsecration joins · 3 in · needs an even number", 1, true),
-        "and says whether the sides can be dealt: " .. strip(G.UI.status.text_))
-  _G.__now = (_G.__now or 0) + 2
-  G.UI.frame.scripts.OnUpdate(G.UI.frame, 0.1)
-  check(not G.UI.prog.shown and G.UI.progWhat == nil, "a second later the bar is gone")
-  SlashCmdList.BISGAMBA("go")
-  check(G.Game.state == "JOIN", "three is odd: the rolls are not called")
-  fire("CHAT_MSG_RAID", "1", "Dps1")
-  before = #said
-  SlashCmdList.BISGAMBA("go")
-  check(G.Game.state == "ROLL", "four: the rolls are called")
-  check(G.Game.max == 51 and G.Game.teamWager == 102, "101 two ways: the audible makes it 102, everyone rolls 51")
-  local heard = table.concat(said, "\n", before + 1)
-  check(heard:find("audible", 1, true) and heard:find("team A:", 1, true) and heard:find("team B:", 1, true),
-        "the audible and both sides are said in chat")
-  local A, B = G.Game.teamList.A, G.Game.teamList.B
-  check(#A == 2 and #B == 2, "two a side")
-  check(G.UI.prog.shown and strip(G.UI.status.text_):find("dealing the sides", 1, true),
-        "a bar while the sides are dealt: " .. strip(G.UI.status.text_))
-  local seen = {}
-  for _, n in ipairs(A) do seen[n] = true end
-  for _, n in ipairs(B) do seen[n] = true end
-  check(seen.Kumlust and seen.Dps2 and seen.Kumsecration and seen.Dps1, "everyone dealt, nobody twice")
-  runTimers(1)
-  local tm = 0
-  for _, m in ipairs(addon) do if m:find("^TM\t") then tm = tm + 1 end end
-  check(tm == 4, "clients are told each side: " .. tm)
-
-  local function roll(name, n) fire("CHAT_MSG_SYSTEM", ("%s rolls %d (1-%d)"):format(name, n, G.Game.max)) end
-  roll(A[1], 30); roll(A[2], 20); roll(B[1], 25); roll(B[2], 25)
+  local function round(...)
+    SlashCmdList.BISGAMBA("reset") BiSGambaDB.debts = {}
+    SlashCmdList.BISGAMBA("lohi 100")
+    for _, n in ipairs({ "Dps2", "Kumsecration", "Dps1" }) do fire("CHAT_MSG_RAID", "1", n) end
+    SlashCmdList.BISGAMBA("go")
+    for i, r in ipairs({ ... }) do if r > 0 then fire("CHAT_MSG_SYSTEM", ({ "Kumlust", "Dps2", "Kumsecration", "Dps1" })[i] .. " rolls " .. r .. " (1-100)") end end
+  end
+  round(40, 94, 8, 50)
+  local open
+  for _, l in ipairs(said) do if l:find("Lo%-Hi") then open = l end end
+  check(open == "RAID: Gamba 100g, Lo-Hi, lowest wins: type 1 to join", "the opening line says which way round: " .. tostring(open))
+  check(sent("OPEN\t100\tL"), "and the addon is told")
   runTimers()
-  check(G.Game.state == "ROLL" and G.Game.players[A[1]].roll == nil, "50 all: both teams roll again")
-  roll(A[1], 40); roll(A[2], 30); roll(B[1], 10); roll(B[2], 20)
-  runTimers()
-  check(G.Game.state == "DONE" and G.Game.winTeam == "A", "70 over 30: team A wins")
-  local function owes(a, b) for _, d in ipairs(BiSGambaDB.debts) do if d.from == a and d.to == b then return d.amount end end return 0 end
-  check(owes(B[1], A[1]) == 20 and owes(B[2], A[2]) == 20, "each loser pays one winner their share of the gap: 40 / 2 = 20")
-  check(owes(B[1], A[2]) == 0 and owes(B[2], A[1]) == 0, "one winner each, never two")
-
-  -- the view: your side on the left, the same size; theirs on the right; totals over them
-  G.UI:Refresh()
-  check(not G.UI.mySeat.cell.shown, "the big seat steps aside")
-  check(strip(G.UI.teamHeads.L.text_):find("your team", 1, true), "your side on the left: " .. strip(G.UI.teamHeads.L.text_))
-  local mine = G.Game.teamOf.Kumlust
-  check(strip(G.UI.teamHeads.L.text_):find(tostring(G.Game.TeamSum(mine)), 1, true), "with its total")
-  check(math.abs(G.UI.frame.w / G.UI.frame.h - 1.43) < 0.01, "still 1.43:1")
-  fitsIn(BiSGambaFrame, "the team table")
-
-  -- a client believes a team result only if it follows from the rolls it saw
-  BiSGambaDB.debts = {}
+  check(said[#said] == "RAID: Kumsecration 8, Dps2 94: Dps2 owes Kumsecration 86g", "the lowest wins, the highest pays the gap: " .. said[#said])
+  check(owes("Dps2", "Kumsecration") == 86 and G.Game.result.winner == "Kumsecration", "and it is in the books that way round")
+  -- two share the lowest: they roll again, the lower one wins
+  round(8, 94, 8, 50) runTimers()
+  check(said[#said] == "RAID: Tie on 8: Kumlust, Kumsecration /roll 100 again", "a tie at the winning end: " .. said[#said])
+  fire("CHAT_MSG_SYSTEM", "Kumlust rolls 70 (1-100)") fire("CHAT_MSG_SYSTEM", "Kumsecration rolls 30 (1-100)") runTimers()
+  check(owes("Dps2", "Kumsecration") == 86, "the lower second roll wins: " .. said[#said])
+  -- two share the highest: the higher second roll pays
+  round(8, 94, 50, 94) runTimers()
+  check(said[#said] == "RAID: Tie on 94: Dps1, Dps2 /roll 100 again" or said[#said] == "RAID: Tie on 94: Dps2, Dps1 /roll 100 again", "a tie at the paying end: " .. said[#said])
+  fire("CHAT_MSG_SYSTEM", "Dps2 rolls 20 (1-100)") fire("CHAT_MSG_SYSTEM", "Dps1 rolls 60 (1-100)") runTimers()
+  check(owes("Dps1", "Kumlust") == 86 and owes("Dps2", "Kumlust") == 0, "the higher second roll pays: " .. said[#said])
+  -- never rolling is no way to win it
+  round(40, 94, 8, 0)
+  SlashCmdList.BISGAMBA("end")
+  check(said[#said] == "RAID: Kumsecration 8, Dps1 never rolled: Dps1 owes Kumsecration 93g", "never rolled: loses, and owes more than a 100 would: " .. said[#said])
+  -- flat: the whole wager
+  BiSGambaDB.payDiff = false
+  round(40, 94, 8, 50) runTimers()
+  check(owes("Dps2", "Kumsecration") == 100, "flat: the whole wager")
+  BiSGambaDB.payDiff = true
+  -- at somebody else's table: believed only when it follows from the rolls, lowest first
+  local function watched(...)
+    SlashCmdList.BISGAMBA("reset") BiSGambaDB.debts = {}
+    G.Witness.ones, G.Witness.rolls = {}, {}
+    from("Dps2", "OPEN", "100", "L") from("Dps2", "JOIN", "Dps2") from("Dps2", "JOIN", "Dps1") from("Dps2", "GO")
+    from("Dps2", "ROLL", "Dps2", "90") from("Dps2", "ROLL", "Dps1", "15")
+    from("Dps2", "DONE", ...)
+  end
+  watched("Dps1", "Dps2", "75", "15", "90", "Dps2:l1", "-")
+  check(G.Game.lohi and owes("Dps2", "Dps1") == 75, "a watched Lo-Hi round is booked")
+  watched("Dps2", "Dps1", "75", "90", "15", "Dps2:l2", "-")
+  check(owes("Dps1", "Dps2") == 0, "the wrong way round is not believed")
   SlashCmdList.BISGAMBA("reset")
-  from("Dps2", "OPEN", "100", "T")
-  check(G.Game.team and G.Game.host == "Dps2", "a client follows a team table")
-  for _, n in ipairs({ "Dps2", "Kumlust", "Kumsecration", "Dps1" }) do from("Dps2", "JOIN", n) end
-  from("Dps2", "TEAMS", "50", "100")
-  from("Dps2", "TM", "Dps2", "A"); from("Dps2", "TM", "Kumlust", "A")
-  from("Dps2", "TM", "Kumsecration", "B"); from("Dps2", "TM", "Dps1", "B")
-  from("Dps2", "GO")
-  from("Dps2", "ROLL", "Dps2", "40"); from("Dps2", "ROLL", "Kumlust", "30")
-  from("Dps2", "ROLL", "Kumsecration", "10"); from("Dps2", "ROLL", "Dps1", "20")
-  check(G.Game.max == 50 and G.Game.teamOf.Kumlust == "A", "with the sides the host dealt")
-  from("Dps2", "TDONE", "Dps2", "Dps1", "999", "70", "30", "Dps2:t1", "-")
-  check(owes("Dps1", "Dps2") == 0, "a forged amount is not believed")
-  from("Dps2", "TDONE", "Dps2", "Dps1", "20", "71", "30", "Dps2:t1", "-")
-  check(owes("Dps1", "Dps2") == 0, "nor a total the rolls do not add up to")
-  from("Dps2", "TDONE", "Dps2", "Dps1", "20", "70", "30", "Dps2:t1", "-")
-  from("Dps2", "TDONE", "Kumlust", "Kumsecration", "20", "70", "30", "Dps2:t2", "-")
-  check(owes("Dps1", "Dps2") == 20 and owes("Kumsecration", "Kumlust") == 20, "the true pairs are booked")
+  SlashCmdList.BISGAMBA("hilo 100")
+  check(G.Game.lohi == false and G.Game.Worth(7) == 7, "and the next Hi-Lo table is Hi-Lo again")
   SlashCmdList.BISGAMBA("reset")
-  BiSGambaDB.payDiff = keepDiff
-  BiSGambaDB.debts = {}
+  BiSGambaDB.payDiff, BiSGambaDB.debts = keepDiff, {}
 end
 
 ---------------------------------------------------------------- deathroll (Deathroll.lua)
@@ -2838,7 +2769,9 @@ do
   addon = {}
   ok = D.Challenge("  Frank G ", 1000, 50)
   check(ok and D.game.state == "ASKED" and D.game.foe == "Frank G", "a guildmate outside the group can be challenged")
-  check(last():find("^DRASK\tKumlust:dr%d+\t1000\t50$"), "the challenge goes out: " .. last())
+  runTimers(1)
+  check(addon[#addon - 1]:find("^DRASK\t[^\t]+:dr%d+%-%d+\t1000\t50$"), "the challenge goes out: " .. addon[#addon - 1])
+  check(last():find("^DRLIVE\t[^\t]+:dr%d+%-%d+\t[^\t]+\t1000\t50\tA\t%-$"), "and the group hears there is one to watch: " .. last())
   local id = D.game.id
   check(not D.Challenge("Dps2", 100, 1), "one deathroll at a time")
   from("Frank G", "DRYES", id)
@@ -3371,7 +3304,7 @@ do
   local dash = page.frame.body and page.frame.body.dash
   check(dash ~= nil, "showing the page builds the dashboard (body.dash)")
   if dash then
-    local want = { "table", "timing", "ledger", "deathroll", "team game", "sound", "display", "gamba" }
+    local want = { "table", "timing", "ledger", "deathroll", "sound", "display", "gamba" }
     local got = {}
     for i, r in ipairs(dash.rows) do got[i] = r.entry.title end
     check(table.concat(got, ",") == table.concat(want, ","), "one list row per section, in order: " .. table.concat(got, ","))
@@ -3461,8 +3394,8 @@ do
     dash.detail.open.scripts.OnClick(dash.detail.open)
     check(G.Deathroll.frame ~= nil and G.Deathroll.frame:IsShown(), "its button opens the deathroll window")
     if G.Deathroll.frame then G.Deathroll.frame:Hide() end
-    local tg = rowOf("team")
-    check(tg and tg.entry.usage and tg.entry.usage:find("/bisgamba team", 1, true) ~= nil, "the team game: its command")
+
+
     -- gamba: its button shows the options window as it always was; in the client the player is standing in the
     -- game's options panel when he clicks it: it is SHOWN, and HideUIPanel is how the client puts it away
     local gr = rowOf("gamba")
@@ -3502,10 +3435,10 @@ end
 -- "everybody that already has the addons installed, I don't wanna change default settings that they have on".
 do
   local keep = BiSGambaDB
-  local function load(t) BiSGambaDB = t; fire("ADDON_LOADED", "BiSGamba") return BiSGambaDB end
+  local function load(t) if t then t.classic = true end BiSGambaDB = t; fire("ADDON_LOADED", "BiSGamba") return BiSGambaDB end
   -- (a) a brand-new install: nothing saved at all
   local f = load(nil)
-  check(f.dbver == 8, "new install: stamped dbver 8")
+  check(f.dbver == 9 and f.remind == 0, "new install: stamped dbver 9, no reminder by itself")
   check(f.autoOpen == false and f.sound == false and f.whisper == false,
         "new install: the pop-up, the sounds and the trade whispers start OFF")
   check(f.announce == true and f.minimap == true and f.combat == true and f.neverOpen == false,
@@ -3522,9 +3455,13 @@ do
   f.sound, f.autoOpen = true, true
   f = load(f)
   check(f.sound == true and f.autoOpen == true, "turned on by the player: still on after a reload")
+  f = load({ dbver = 8, remind = 30 })
+  check(f.remind == 0, "a save with the old 30 second reminder: off now, the host has a key for it")
+  f = load({ dbver = 8, remind = 45 })
+  check(f.remind == 45, "a time somebody picked stays")
   -- (b) an existing save from 1.10 (dbver 7) where the three were never stored (read as on)
   f = load({ dbver = 7, wager = 50, debts = {}, rounds = {}, base = {} })
-  check(f.autoOpen == true and f.sound == true and f.whisper == true and f.dbver == 8,
+  check(f.autoOpen == true and f.sound == true and f.whisper == true and f.dbver == 9,
         "existing save, keys never stored: the pop-up, sounds and whispers stay ON")
   f = load(f)
   check(f.autoOpen == true and f.sound == true and f.whisper == true, "existing save, second load: still on")
@@ -3533,103 +3470,6 @@ do
   check(f.autoOpen == false and f.sound == false and f.whisper == false and f.announce == false,
         "existing save with them off: still off, and its own announce choice kept")
   load(keep)
-end
-
--- GAMBA ON THE PHONE (DeckApp.lua, 22 Nov 2026 - Arn: "start gamba"; the mock's picks: "phone and room")
-do
-  local defs, opened, dirty = {}, nil, 0
-  local keepDeck = BiSTheme.Deck
-  local A = G.DeckApp
-  check(A and A.handle == nil, "no phone at login: the app stays out of the way")
-  BiSTheme.Deck = { Register = function(d) d.id = d.owner .. ":" .. d.key defs[d.id] = d return { Dirty = function() dirty = dirty + 1 end } end,
-    Open = function(id) opened = id return true end }
-  check(A.Register() == true and A.Register() == false, "with the phone: it registers, once")
-  local def = defs["BiSGamba:gamba"]
-  local p, c = def.page, def.card
-  local function rows(tab) return p.rows(tab) end
-  local function find(list, words) for _, r in ipairs(list) do if tostring(r.text):find(words, 1, true) then return r end end end
-  local keepRaid = inRaid
-  inRaid = true
-  G.Game.Reset()
-  BiSGambaDB.debts = {}
-  dirty = 0
-  -- no table
-  check(c.prio() == nil and c.prio(true) == 1, "no table, nothing owed: no card (pulled out: a quiet one)")
-  check(#rows(1) == 0 and p.text(1):find("OPEN A TABLE", 1, true) and p.big(1).word == "OPEN A TABLE", "TABLE: none open, the big button opens one")
-  check(p.keys(1)[1].word == "3D ROOM", "3D ROOM is always there")
-  -- you open one
-  p.big(1).fn()
-  check(G.Game.state == "JOIN" and G.Game.IsHost() and dirty > 0, "OPEN A TABLE: open, and the phone is told to repaint")
-  check(c.prio() == 5 and c.lines()[3] == "You are at the table", "seated: a card that says so")
-  check(p.big(1) == nil, "alone at it: nothing to press yet")
-  fire("CHAT_MSG_RAID", "1", "Dps2-Dreamscythe")
-  check(#rows(1) == 3 and rows(1)[2].text == "Kumlust" and rows(1)[3].text == "Dps2" and rows(1)[3].right == "in", "the seats, in order", tostring(rows(1)[3] and rows(1)[3].text))
-  local keys = {}
-  for _, k in ipairs(p.keys(1)) do keys[#keys + 1] = k.word end
-  check(table.concat(keys, " ") == "3D ROOM LAST CALL END", "the host's keys: LAST CALL, END", table.concat(keys, " "))
-  check(p.big(1).word == "CALL THE ROLLS", "two at it: the host calls the rolls")
-  p.big(1).fn()
-  check(G.Game.state == "ROLL" and c.prio() == 9 and c.lines()[3] == "Your roll" and c.buttons()[1].word == "ROLL", "rolls called: YOUR ROLL is the hottest card")
-  check(p.big(1).word:find("^ROLL") and p.say(1):find("Waiting on", 1, true), "and the big button rolls")
-  local before = #rolled
-  c.buttons()[1].fn()
-  check(#rolled == before + 1 and rolled[#rolled][2] == G.Game.max, "ROLL rolls the table's range")
-  fire("CHAT_MSG_SYSTEM", "Kumlust rolls 70 (1-" .. G.Game.max .. ")")
-  fire("CHAT_MSG_SYSTEM", "Dps2 rolls 20 (1-" .. G.Game.max .. ")")
-  runTimers(30)
-  local res = G.Game.result
-  check(res and res.winner == "Kumlust" and find(rows(1), "Dps2 pays Kumlust"), "settled: who pays whom, on the table", res and res.winner)
-  check(c.prio() == nil, "settled, nobody owes you anything you must do: no card")
-  -- somebody else's table
-  G.Game.Reset()
-  from("Dps2", "OPEN", 100, "-")
-  check(G.Game.Remote() and c.prio() == 8 and c.lines()[3] == "Dps2 opened a table" and c.lines().hot, "Dps2 opens a table: the card asks, hot")
-  local b = c.buttons()
-  check(b[1].word == "JOIN" and b[2].word == "NOT NOW" and p.big(1).word == "JOIN", "JOIN and NOT NOW; JOIN on the page too")
-  b[2].fn()
-  check(c.prio() == nil, "NOT NOW: gone for this table")
-  p.big(1).fn()
-  check(said[#said] == "RAID: 1", "JOIN types 1 in group chat, as the window's button does")
-  G.Game.Reset()
-  -- the debts
-  BiSGambaDB.debts = { { from = "Kumlust", to = "Dps2", amount = 40, at = 1 }, { from = "Frank G", to = "Kumlust", amount = 120, at = 1 } }
-  local d3 = rows(3)
-  check(#d3 == 2 and d3[1].text == "Frank G owes you" and d3[2].text == "You owe Dps2" and d3[2].verb == "PAY", "DEBTS: owed to you, then what you owe with PAY")
-  check(p.boxes(3)[1][2] == "120g" and p.boxes(3)[2][2] == "40g", "its boxes", p.boxes(3)[1][2])
-  check(c.prio() == 4 and c.lines()[3] == "You owe Dps2" and c.buttons()[1].word == "PAY", "you owe somebody in the group: a PAY card")
-  check(p.big(1).word == "PAY Dps2", "and PAY is the table's big button while no table is open")
-  -- the board, and a name's page
-  G.db.stats = { Kumlust = { net = 420, wins = 9, losses = 3, games = 12, best = 200, worst = 40 }, Dps2 = { net = -420, wins = 3, losses = 9, games = 12, best = 40, worst = 200 } }
-  local b2 = rows(2)
-  check(G.Kit.Gold(-1420) == "-1,420g" and G.Kit.Gold(1420) == "1,420g" and G.Kit.Gold(-420) == "-420g", "a loss in gold reads -1,420g (it was -,420g)", G.Kit.Gold(-420))
-  check(#b2 == 2 and b2[1].text == "Kumlust" and b2[1].right == "+420g" and b2[2].right == "-420g" and b2[2].ink == "warn", "BOARD: best first, net in colour", b2[1].right)
-  b2[2].act.fn()
-  check(p.title() == "Dps2" and p.boxes(2)[1][2] == "-420g" and rows(2)[1].text == "Back" and find(rows(2), "You owe Dps2"), "a name opens to its page: net, what you owe them")
-  check(p.big(2).word == "DEATHROLL", "and a DEATHROLL with them")
-  rows(2)[1].act.fn()
-  check(p.title() == "Gamba", "Back: the board")
-  -- the settings: the options window's own switches
-  local s4 = rows(4)
-  local snd = find(s4, "Sound cues")
-  check(snd and snd.right and find(s4, "Every setting"), "SETTINGS: the window's switches, and its door")
-  local was = BiSGambaDB.sound
-  snd.act.fn()
-  check(BiSGambaDB.sound ~= was, "a switch flips the setting itself")
-  BiSGambaDB.sound = was
-  -- the card's OPEN goes to the app
-  BiSGambaDB.debts = {}
-  c.buttons()[1].fn()
-  check(opened == "BiSGamba:gamba", "a quiet card's OPEN opens the app")
-  -- nothing in it errors on any tab, with or without a table
-  for tab = 1, 4 do
-    for _, f in ipairs({ "boxes", "rows", "text", "say", "big", "keys" }) do
-      local fine, why = pcall(p[f], tab)
-      check(fine, "tab " .. tab .. " " .. f .. ": no error " .. tostring(why))
-    end
-  end
-  inRaid = keepRaid
-  G.db.stats, G.db.debts = {}, {}
-  BiSTheme.Deck = keepDeck
 end
 
 ---------------------------------------------------------------- 12 Dec 2026: the room's words never sit on each other
@@ -3760,7 +3600,7 @@ do
   end
   check(A.version >= 2 and type(A.StudioShots) == "function", "studio: the API offers the studio its list (version 2)")
   local shots = A.StudioShots()
-  check(type(shots) == "table" and #shots >= 3 and #shots <= 8, "studio: a list of 3-8 shots: " .. tostring(shots and #shots))
+  check(type(shots) == "table" and #shots >= 3 and #shots <= 10, "studio: a list of 3-10 shots: " .. tostring(shots and #shots))
   local ids, seen = {}, {}
   for _, s in ipairs(shots or {}) do
     check(type(s.id) == "string" and s.id:match("^[a-z0-9]+[a-z0-9%-]*$") and not seen[s.id], "studio: a kebab-case id, once: " .. tostring(s.id))
@@ -3776,8 +3616,8 @@ do
     end
     check(not s.caption:lower():find("heathens"), s.id .. ": no real guild in a public caption")
   end
-  check(ids["table"] and ids["team-game"] and ids["table-room"] and ids["big-win"] and ids["deathroll"],
-    "studio: the table, the team game, the round table, the big win with the books, the deathroll")
+  check(ids["table"] and ids["lo-hi"] and ids["table-room"] and ids["big-win"] and ids["deathroll"],
+    "studio: the table, Lo-Hi, the round table, the big win with the books, the deathroll")
   shots[1].files[1] = "changed"
   shots[1].caption = "changed"
   check(ST.SHOTS[1].files[1] ~= "changed" and ST.SHOTS[1].caption ~= "changed" and A.StudioShots()[1].files[1] ~= "changed",
@@ -3804,7 +3644,7 @@ do
     check(G.View == real.View and G.Stats == real.Stats and G.Streak == real.Streak and G.BestLedger == real.BestLedger
       and G.Ledger.Net == real.Net and UI.DebtLines == real.DebtLines, what .. ": every lent function back")
     check(G.Game.state == "IDLE" and G.Game.host == nil and G.Game.players == realPlayers and G.Game.order == realOrder
-      and G.Game.result == nil and not G.Game.team, what .. ": the real round back (idle, nobody seated)")
+      and G.Game.result == nil and not G.Game.lohi, what .. ": the real round back (idle, nobody seated)")
     check(not UI.frame:IsShown() and not UI.boardPanel:IsShown() and not UI.debtPanel:IsShown(),
       what .. ": the table shut again, the panels as they were")
     check(not (D.frame and D.frame:IsShown()) and D.game == nil, what .. ": the deathroll shut, no duel")
@@ -3829,12 +3669,10 @@ do
   table.remove(BiSGambaDB.debts, 2)
   restored("table")
 
-  f = ids["team-game"].Stage()
-  check(f == UI.frame and f:IsShown() and UI.TeamView(), "STAGE team-game: the team view")
-  check(#G.Game.teamList.A == 4 and #G.Game.teamList.B == 4 and G.Game.teamOf[me] == "A", "team-game: four a side, you on A")
-  check(strip(UI.teamHeads.L:GetText()):find("your team") and UI.teamHeads.R:IsShown(), "team-game: each side's total over it")
-  ids["team-game"].Clear()
-  restored("team-game")
+  f = ids["lo-hi"].Stage()
+  check(f == G.Room.f and G.Game.lohi and G.Room.Ends().roll < 50, "STAGE lo-hi: the round table, the lowest in front")
+  ids["lo-hi"].Clear()
+  restored("lo-hi")
 
   f = ids["table-room"].Stage()
   check(f == UI.frame and f:IsShown() and G.Table.stage:IsShown() and #G.Table.List() == 9,
@@ -3855,8 +3693,8 @@ do
   restored("big-win")
 
   f = ids["deathroll"].Stage()
-  check(f == D.frame and f:IsShown() and D.game and D.game.pretend and D.game.turn == me, "STAGE deathroll: a duel, your turn")
-  check(strip(D.frame.go.text:GetText()) == "/roll 412", "deathroll: the button says the roll: " .. strip(D.frame.go.text:GetText()))
+  check(f == G.Room.f and f:IsShown() and D.game and D.game.pretend and D.game.turn == me, "STAGE deathroll: a duel, your turn")
+  check(G.Room.go.said == "Roll 412" and G.Duel.f:IsShown(), "deathroll: the key says the roll: " .. tostring(G.Room.go.said))
   check(D.Roll() == false and #rolled == nRolled, "deathroll: its button rolls nothing")
   fire("CHAT_MSG_SYSTEM", me .. " rolls 1 (1-412)")
   check(#BiSGambaDB.debts == 1 and D.game.state == "PLAY", "deathroll: a real 1 mid-stage books nothing")
@@ -3876,9 +3714,9 @@ do
 
   -- a window already open stays open, on the real round
   UI:Show()
-  ids["team-game"].Stage()
-  ids["team-game"].Clear()
-  check(UI.frame:IsShown() and not UI.TeamView() and G.Game.state == "IDLE", "a table already open stays open, on the real round")
+  ids["table"].Stage()
+  ids["table"].Clear()
+  check(UI.frame:IsShown() and G.Game.state == "IDLE", "a table already open stays open, on the real round")
   UI.frame:Hide()
 
   -- in a fight: no stage
@@ -3897,6 +3735,52 @@ do
   BiSGambaDB.debts, BiSGambaDB.rounds = {}, {}
   G.Rebuild()
 end
+
+-- THE ROUND TABLE (Room.lua)
+assert(loadfile("dev/room_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, strip = strip, Frame = Frame, runTimers = runTimers,
+  rolled = rolled, group = group, newFrame = newFrame, fight = function(on) inCombat = on fire(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED") end })
+
+-- THE LEADERBOARD NO ONE PERSON CAN TAINT (Witness.lua)
+assert(loadfile("dev/witness_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, runTimers = runTimers, addon = function() return addon end,
+  group = group, guildies = guildies, chat = chat, popup = function(v) if v ~= nil then popup = v or nil end return popup end, accept = acceptPopup })
+
+-- A MESSAGE THE GAME REFUSES IS SENT AGAIN, IN ITS PLACE
+do
+  for _ = 1, 400 do if #G.Comm.queue == 0 then break end runTimers(2) end
+  runTimers(2)
+  local api = C_ChatInfo and C_ChatInfo.SendAddonMessage and C_ChatInfo or _G
+  local real, out, say = api.SendAddonMessage, {}, 0
+  local no = 3
+  api.SendAddonMessage = function(_, msg) if no > 0 then no = no - 1 return say end out[#out + 1] = msg return 0 end
+  for _, code in ipairs({ 3, 8, 9, 11 }) do
+    say, no = code, 3
+    for i = #out, 1, -1 do out[i] = nil end
+    G.Comm.Send("A" .. code) G.Comm.Send("B" .. code)
+    for _ = 1, 12 do runTimers(2) end
+    check(table.concat(out, " ") == ("A%d B%d"):format(code, code), "refused with " .. code .. " three times: both arrive, in their order: " .. table.concat(out, " "))
+  end
+  say, no = 5, 1                                            -- not in a group: nothing to wait for
+  for i = #out, 1, -1 do out[i] = nil end
+  G.Comm.Send("GONE") G.Comm.Send("NEXT")
+  for _ = 1, 6 do runTimers(2) end
+  check(table.concat(out, " ") == "NEXT", "a no for good is not tried again: " .. table.concat(out, " "))
+  say, no = 3, 1e9
+  G.Comm.Send("OLD")
+  _G.__now = GetTime() + 100
+  for _ = 1, 4 do runTimers(2) end
+  check(#G.Comm.queue == 0, "a minute and a half old: let go, the row is free")
+  api.SendAddonMessage = real
+end
+
+-- WHAT GAMBA HAS, FOR EVERY DEVICE (Tell.lua)
+assert(loadfile("dev/tell_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, runTimers = runTimers, rolled = rolled, raid = function(v) local was = inRaid inRaid = v return was end })
+
+-- THE OPTIONS PAGE (Setup.lua)
+assert(loadfile("dev/setup_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, runTimers = runTimers })
+
+-- THE DEATHROLL, FACE TO FACE (Duel.lua)
+assert(loadfile("dev/duel_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, strip = strip, runTimers = runTimers, addon = function() return addon end,
+  rolled = rolled, group = group })
 
 print(("%d checks, %d failed"):format(pass + fail, fail))
 os.exit(fail == 0 and 0 or 1)
