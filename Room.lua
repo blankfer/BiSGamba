@@ -821,6 +821,7 @@ local function name(i)
   local s = R.names[i]
   if not s then
     s = words(R.over, 12, "ink", "CENTER")
+    s:SetWordWrap(true)                                    -- (the title stands on a line of its own: without it the client cuts at the line's end, "Grizz...")
     if s.SetShadowOffset then s:SetShadowOffset(1, -1) s:SetShadowColor(0, 0, 0, 1) end
     R.names[i] = s
   end

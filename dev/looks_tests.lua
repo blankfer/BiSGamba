@@ -362,6 +362,17 @@ if out then
   R.Fit = fitWas
   R.tab = "LOOKS" R.Show()
 end
+-- SEEN IN THE GAME, 1 Jan 2027: the title's line was gone and the name ended in dots (a text without word wrap is ONE line), the portal lay over the rows
+do
+  check(G.Studio.Looks(5, 4, 50), "five with their looks on")
+  local two = 0
+  for i = 1, 5 do local n = R.names[i] if n.shown and n.text_:find("\n") then two = two + 1 check(n.wrap, "a name with its title under it may have two lines") end end
+  check(two > 0, "somebody has a title")
+  G.Studio.Clear()
+  check(G.Studio.LooksPage(), "the Looks page") check(L.name.wrap and L.name.text_:find("\n"), "your own name too")
+  check(L.rowsAt and L.GateRoom() > 60 and L.spot[1] + L.GateRoom() / 2 < L.rowsAt and L.GateRoom() / 2 < L.spot[1], "the portal stays between the edge and the rows: " .. L.GateRoom())
+  G.Studio.Clear()
+end
 R.tab = "TABLE"
 SlashCmdList.BISGAMBA("looks") check(L.On(), "/bisgamba looks") SlashCmdList.BISGAMBA("looks") check(R.tab == "TABLE", "and again: away")
 fresh()

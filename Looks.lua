@@ -303,9 +303,9 @@ L.SEE, L.PITCH, L.FOV = 3.1, 0.22, 0.4         -- how much is seen, top to botto
 local function words(parent, size, name, how) return T.Glass.Text(parent, size, name or "ink", { how = how, night = true }) end
 
 L.SWITCHES = {
-  { word = "My title", tip = "Lucky, Golden Hand or The House, by your name. At 10, 50 and 100 wins: a table for 100 counts as two, over 150 as three. Whoever saw your rounds sees it",
+  { word = "My title", tip = "Lucky, Golden Hand, The House. By your name, at 10, 50 and 100 wins: a table for 100 counts as two, over 150 as three. Whoever saw your rounds sees it",
     get = function() return L.Mine().title ~= false end, set = function(on) if on then L.Mine().title = nil else L.Mine().title = false end L.Tell() R.Paint() end },
-  { word = "My win %", tip = "Won out of won and paid, by your name. From ten such rounds on, and only if you want it",
+  { word = "My win %", tip = "Of the rounds you won or paid. By your name, from ten such rounds on, and only if you want it",
     get = function() return L.Mine().percent == true end, set = function(on) L.Mine().percent = on and true or nil L.Tell() R.Paint() end },
   { word = "What others wear", tip = "Off: everybody has the plain things. Only on your screen",
     get = function() return L.Mine().others ~= false end, set = function(on) if on then L.Mine().others = nil else L.Mine().others = false end R.Paint() end },
@@ -351,16 +351,18 @@ function L.Act(anim)
 end
 
 --- Your portal opens behind you and shuts.
+--- How wide the portal may be: from you to the nearer of the window's edge and the rows' names.
+function L.GateRoom() return 2 * (math.min(L.spot[1], (L.rowsAt or 1000) - L.spot[1]) - 6) end
 function L.Gate()
   local x, y, yard = L.spot[1], L.spot[2], L.spot[3]
   R.Move("looksgate", 2.2, function(k)
     if k >= 1 then return L.gate:Hide() end
     local open = math.min(1, k / 0.2, (1 - k) / 0.2)
     local s = math.max(1, 3 * yard * open * (2 - open))
-    L.gate:SetSize(s, s)
+    L.gate:SetSize(math.min(s, L.GateRoom()), s)           -- (as tall as you, and no wider than the place beside the rows)
     L.gate:ClearAllPoints()
     L.gate:SetPoint("CENTER", L.f, "TOPLEFT", x, -(y - 1.05 * yard))
-    if L.gate.SetRotation then L.gate:SetRotation(-k * 9) end
+    if L.gate.SetRotation then L.gate:SetRotation(s <= L.GateRoom() and -k * 9 or 0) end      -- (round it turns; an oval stands)
     L.gate:Show()
   end, nil, true)
 end
@@ -389,6 +391,7 @@ function L.Build()
   over:SetFrameLevel(f:GetFrameLevel() + 6)
   L.die = R.Die(over)
   L.name = words(over, 13, "ink", "CENTER")
+  L.name:SetWordWrap(true)                                 -- (two lines: see `name` in Room.lua)
   L.heads, L.squares = {}, {}
   for r, row in ipairs(L.ROWS) do
     L.heads[r] = words(over, 12, "gold", "LEFT")
@@ -471,6 +474,7 @@ function L.Paint(w, h)
   local x = left - 4
   for _, s in ipairs(L.switches) do s:ClearAllPoints() s:SetPoint("TOPLEFT", f, "TOPLEFT", x, -(y + 36)) s:Paint() x = x + s:GetWidth() + 8 end
   f:Show()
+  L.rowsAt = left
   L.PaintMe(math.max(80, left - 10), h)
 end
 

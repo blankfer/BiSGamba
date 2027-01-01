@@ -81,6 +81,10 @@ check(#page("DEATHROLL").things > 1 and page("DEATHROLL").wait == "Pick somebody
 -- the options: every row of the window's page
 local n, have = 0, 0
 for _, column in ipairs(G.Setup.Groups()) do for _, g in ipairs(column) do n = n + #g[2] end end
+-- what stands beside a switch on the phone: its first sentence, whole (seen 1 Jan 2027: "by your na..."); it has two lines for that, 62 letters
+local function besides(things) for _, t in ipairs(things) do if t.is == "switch" or t.is == "step" then
+  local one = (t.what or ""):match("^(.-)[%.%?!]%s") or t.what or "" check(#one <= 62, "it fits beside the switch on the phone: " .. one .. " (" .. #one .. ")") end end end
+for _, g in ipairs(Hub.Settings(app)) do besides(g.things) end besides(page("LOOKS").things)
 for _, g in ipairs(Hub.Settings(app)) do have = have + #g.things for _, t in ipairs(g.things) do check(Hub.KINDS[t.is] and t.word and t.what, "said in full: " .. tostring(t.word)) end end
 check(have == n + #R.SWITCHES, "every option is told: " .. have)
 -- a device that knows nothing but lines
