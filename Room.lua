@@ -559,7 +559,7 @@ function R.Build()
 end
 
 R.SWITCHES = {
-  { word = "Open when a game starts", tip = "Somebody opens a table and this window comes up by itself. Off: it stays shut until you open it",
+  { word = "Open when a game starts", tip = "When somebody opens a table. Off: it stays shut until you open it",
     get = function() return db().autoOpen ~= false and not db().neverOpen end,
     set = function(on) if on then G.Own.neveropen(false) end G.Own.popup(on) end },
   { word = "Sound", tip = "The bell, the coins and your turn to roll",

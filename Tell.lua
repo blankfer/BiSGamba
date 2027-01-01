@@ -52,7 +52,7 @@ function S.Now()
     out.facts[#out.facts + 1] = { word = "Roll", value = "1-" .. Game.max }
     if out.ask == "invite" then out.words = Game.host == me() and "Your table is open" or K.Bare(Game.host) .. " opened a table" end
   else
-    out.facts = { { word = "You owe", value = { gold = sum(G.Ledger.Owes(me())) } }, { word = "You get", value = { gold = sum(G.Ledger.OwedTo(me())) } } }
+    out.facts = { { word = "You get", value = { gold = sum(G.Ledger.OwedTo(me())) } }, { word = "You owe", value = { gold = sum(G.Ledger.Owes(me())) } } }
   end
   return out
 end
@@ -159,7 +159,7 @@ end
 
 S.PAGES = {
   { key = "TABLE", name = "Table", now = true, things = S.Table, under = function() return Game.Active() and (Game.host == me() and "your table" or K.Bare(Game.host) .. "'s table") or "high and low" end,
-    empty = function() return grouped() and "No table open" or "Join a group to play" end },
+    empty = function() return grouped() and "No table open" or "Everybody who types 1 stands here" end },
   { key = "DEATHROLL", name = "Deathroll", short = "Duel", things = S.Duel, under = "one against one", next = function() return nextOf("DEATHROLL") end, more = function() return moreOf("DEATHROLL") end,
     words = function() local w, c = R.StatusOf("DEATHROLL") return w ~= "" and w or nil, TONE[c or ""] end,
     facts = function()
