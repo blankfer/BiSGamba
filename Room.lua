@@ -95,8 +95,12 @@ function R.Rolled()
   return out
 end
 
+--- Somebody else's game waits for your yes: the table shows THEIRS, not the question for a round of your own (1 Jan 2027).
+function R.Offer() return not R.picking and G.Others.Asking() or nil end
+
 --- Who is best and who is worst now, and the gold between them. When the round is settled the round itself says it.
 function R.Ends()
+  if R.Offer() then return nil end
   local r = Game.result
   if Game.state == "DONE" and r then return Game.players[r.winner], Game.players[r.loser], r.amount end
   local list = R.Rolled()
@@ -230,7 +234,8 @@ function R.Kind() return (Game.lohi and "Lo-Hi, lowest wins" or "Hi-Lo, highest 
 
 --- The big words on the felt: the gold, and under it whose it is.
 function R.Words()
-  local s = Game.state
+  local s, o = Game.state, R.Offer()
+  if o then return K.Gold(o.max), ("%s's game, %d in"):format(first(o.host), o.seats) end
   if s == "IDLE" or R.picking then return "", "" end
   local best, worst, gold = R.Ends()
   if not best then return K.Gold(Game.max), R.Kind() end
@@ -758,8 +763,9 @@ function R.Paint()
   G.Duel.Hide()
   local asking = R.tab == "TABLE" and not Game.Active() and (R.picking or Game.state == "IDLE")
   if R.tab == "TABLE" or R.tab == "OPTIONS" or R.tab == "LOOKS" then R.list:Hide() else R.list:Show() R.PaintList() end
-  if asking then R.PaintBets() R.bets:Show() else R.bets:Hide() end
-  if asking and Game.state == "DONE" then people = {} end  -- the last round leaves the table when the next is asked about
+  local offer = R.tab == "TABLE" and R.Offer()
+  if asking and not offer then R.PaintBets() R.bets:Show() else R.bets:Hide() end
+  if (asking or offer) and Game.state == "DONE" then people = {} end  -- the last round leaves the table when the next is asked about
   local cards = R.Cards(#people)
   for _, o in ipairs({ R.floor, R.felt }) do if cards then o:Hide() else o:Show() end end
   if R.sc then
@@ -1246,8 +1252,9 @@ function R.PaintCards(people, w, h)
   for j = i + #rest + 1, #R.cards do R.cards[j]:Hide() end
   local big, sub = R.Words()
   R.big:SetText(big) R.sub:SetText(sub)
-  put(R.big, w / 2, h * 0.90)
-  put(R.sub, w / 2, h * 0.90 + 23)
+  local y = h * (#people == 0 and R.Offer() and 0.42 or 0.90)
+  put(R.big, w / 2, y)
+  put(R.sub, w / 2, y + 23)
 end
 
 -- the wager ------------------------------------------------------------------------------------------------------------------

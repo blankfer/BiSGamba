@@ -99,7 +99,8 @@ say(H, OPEN) wait(2) check(O.g and not O.Asking(), "an opening nobody answers: n
 one(H) check(O.Asking() == O.g and Game.state ~= "JOIN", "a 1 came: it asks, and the table is still yours")
 local word, can, fn = R.NextOf("TABLE") check(word == "Show it here" and can, "the gold key: " .. tostring(word))
 check(R.MoreOf("TABLE")[1].word == "Not this one" and R.StatusOf("TABLE"):find("runs a game in chat, 100g"), "the other key and the line: " .. R.StatusOf("TABLE"))
-one(A) fn()
+R.Show() R.Paint() check(not R.bets:IsShown() and R.big.text_ == "100g" and R.sub.text_ == "Dps1's game, 1 in", "the middle shows their game, not the question for yours: " .. tostring(R.sub.text_))
+one(A) check(R.sub.text_ == "Dps1's game, 2 in", "and counts along: " .. tostring(R.sub.text_)) fn()
 check(Game.state == "JOIN" and Game.host == H and #Game.order == 2 and not Game.IsHost(), "yes: who was in already sits there")
 check(R.NextOf("TABLE") == "Join", "and you can join") one(B) check(#Game.order == 3, "the next 1 sits down") say(B, "-1") check(#Game.order == 2, "-1 gets up") one(B)
 check(wrote() == sentBefore, "not one word in chat from us")
@@ -110,7 +111,7 @@ say(H, "5 in, /roll now!") check(Game.state == "ROLL" and Game.CanRoll(), "roll 
 check(R.MoreOf("TABLE")[1].word == "Not here", "and it can be sent away")
 R.MoreOf("TABLE")[1].fn() check(not Game.Active() and not O.Asking() and Game.host == nil, "sent away") wait(2) one(C) check(not O.Asking(), "and it stays away")
 later(300) local quiet = #X.print() O.told = nil open(nil, H, A) check(not O.Asking() and not O.g.asked and #X.print() == quiet, "the next one of theirs does not ask either, and says nothing")
-SlashCmdList.BISGAMBA("follow") check(Game.theirs and Game.host == H, "until you say follow")
+R.Paint() check(R.bets:IsShown() and R.big.text_ == "", "sent away: the question for a round of your own is back") SlashCmdList.BISGAMBA("follow") check(Game.theirs and Game.host == H, "until you say follow")
 fresh() open(nil, H, A) local asked = #X.print() O.Consider(O.g) one(B, C) wait(5) check(#X.print() == asked, "it is said once")
 fresh() open(nil, H, A) wait(200) check(not O.Asking() and O.g == nil, "nobody rolled for minutes: the question is gone")
 fresh() BiSGambaDB.others = false open(nil, H, A) check(not O.g, "switched off: nothing") BiSGambaDB.others = nil
@@ -155,6 +156,10 @@ roll(C, 50) check(Game.tieKind == "high", "then the top") roll(H, 20) roll(A, 70
 fresh() open(nil, H, A, B, C) O.Take() roll(H, 90) roll(A, 90) roll(B, 12) roll(C, 12) roll(H, 20) roll(B, 5) roll(A, 70) roll(C, 50) say(H, B .. " owes " .. A .. " 78") check(owed(B, A) == 78, "both at the same time: " .. tostring(O.g.why))
 fresh() open(nil, H, A, B) O.Take() roll(H, 90) roll(A, 90) roll(B, 12) roll(H, 33) roll(A, 33) check(Game.state == "TIE" and not O.g.ready, "tied again") roll(H, 44) roll(A, 2) say(H, B .. " owes " .. H .. " 78") check(owed(B, H) == 78, "and again: " .. tostring(O.g.why))
 fresh() open(nil, H, A) O.Take() roll(H, 50) roll(A, 50) check(Game.state == "ROLL" and not Game.players[H].roll, "all the same: everybody again") roll(H, 60) roll(A, 40) say(H, A .. " owes " .. H .. " 20") check(owed(A, H) == 20, "and the second time counts: " .. tostring(O.g.why))
+
+-- AFTER A ROUND: its people, its gold and its light make room for the question
+fresh() open(nil, H, A, B) O.Take() roll(H, 50) roll(A, 90) roll(B, 12) say(H, B .. " owes " .. A .. " 78") check(Game.state == "DONE" and R.glowBest:IsShown(), "a finished round lies on the table")
+wait(60) O.yes = {} BiSGambaDB.wording = {} open("Gamble for 100g, type 1", C, H) check(O.Asking() and R.sub.text_ == "Dps1's game, 2 in" and not R.glowBest:IsShown() and not R.glowWorst:IsShown() and not R.bets:IsShown(), "asked about the next one: an empty table with theirs on it: " .. tostring(R.sub.text_))
 
 -- LATE, UNFINISHED, CALLED OFF ------------------------------------------------------------------------------------------------------------------
 fresh() open(nil, H, A, B) roll(H, 50) roll(A, 90) check(O.Asking(), "it still asks when the rolls have begun") O.Take() check(Game.players[A].roll == 90 and Game.state == "ROLL", "and brings the rolls along")

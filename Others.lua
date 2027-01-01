@@ -272,6 +272,7 @@ function O.Chat(text, sender, where)
     if one == "seat" and not g.seat[who] then g.seat[who], g.seats = true, g.seats + 1
     elseif one == "out" and g.seat[who] then g.seat[who], g.seats = nil, g.seats - 1 end
     push(g, one, who)
+    if O.Asking() == g then return UI:Refresh() end                                        -- the table counts along while it asks
     return O.Consider(g)
   end
   if who == me() or not text:find("%a") or not K.InGroup(who) then return end
