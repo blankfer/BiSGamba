@@ -298,6 +298,8 @@ local function room_(n, rolled, mine, done)
   return R.f
 end
 
+ST.Room = room_                       -- (the probe deck stages every size through it)
+
 -- THE DEATHROLL: a pretend duel, your turn
 local function duel()
   if inFight() then return nil, "in a fight" end
