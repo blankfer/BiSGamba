@@ -10,7 +10,7 @@
   A STAGE IS PRETEND, AND ONLY FOR THE EYES. The studio character sits alone, so the people at the table are made up.
   What the windows READ is lent, never what is saved:
     - the round in play: the Game table's fields (in memory only, never saved) - kept here, put back by Clear;
-    - the books: G.Stats (the board and the seats' crown and fire), G.Streak, G.BestLedger, Ledger.Net and
+    - the books: G.Stats (the board and the seats' crown and fire), G.Streak, Ledger.Net and
       UI.DebtLines - swapped for pretend ones, the saved BiSGambaDB never touched;
     - the look: G.View (3D seats, or the round table) - db.view stays what the player picked;
     - the deathroll: D.game (or D.watch), a pretend duel marked `pretend` - its button rolls nothing, a roll never books it.
@@ -149,7 +149,6 @@ local function lendBooks(view)
     if s then return s[1], s[2] end
     return nil, 0
   end)
-  lend(G, "BestLedger", function() return nil, 0 end)
   lend(G.Ledger, "Net", function(name)
     local owes, owed = 0, 0
     for _, d in ipairs(debts) do

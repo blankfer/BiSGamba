@@ -25,6 +25,7 @@ Libs\BiSKit\LibBiSComm-1.0.lua
 Libs\BiSKit\RezComm-1.0.lua
 # BiSKit end
 BiSGamba.lua
+Witness.lua
 Deathroll.lua
 Table.lua
 Room.lua

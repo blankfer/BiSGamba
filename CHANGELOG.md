@@ -8,6 +8,12 @@
 - **The deathroll, face to face.** You and the other one stand big on either side, whoever has to roll is lit, and the number to roll is the biggest thing between you. It is the second tab of the window.
 - **A deathroll goes through chat**, so nobody needs the addon for it: "Deathroll 500g, Brakka: type 1 to accept", a 1, real rolls, and one line at the end that says who owes whom. If the other one has not rolled for a minute you can call it off.
 - **Watch a deathroll.** When two people in your group play one, everybody with the Gamba window open sees every roll. Nothing opens by itself, and a round at the table is never interrupted.
+- **A leaderboard no one person can bend.** Your Gamba reads every 1 and every roll in chat itself, and a round counts when the result follows from them. A round you were not there for counts once two different people who saw it say the same. Until then the board says it is waiting.
+- **Two boards: Pug and Guild.** Pug is everything, all of your history. Guild is only games where both are in your guild, told by guildmates, and it lists only who is in the guild now. Deathrolls count on both.
+- **Nobody can empty your board or swap it for theirs.** "Reset for everyone" and "take their ledger" are gone. You can still empty your own.
+- **Nothing falls off the end any more.** The board used to forget everything past 400 rounds; now the oldest are added up and stay in the totals.
+- **A result that does not match the rolls in chat is refused**, and so is a debt from a round you never joined.
+- **Fixed:** a round lost by never rolling did not reach the other players' books. Guild deathrolls were missing from the guild's board.
 - **The team game is gone.** What was won and lost in old team games stays on the board and in the debts.
 - **More than twenty people turn into cards** by themselves: the best big on the left, the worst on the right, everybody else in order between them.
 - **One gold button is always your next step:** open a table, join, call the rolls, roll, pay, next round.

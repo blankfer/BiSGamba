@@ -208,7 +208,7 @@ function D.Challenge(foe, start, wager)
   if chat and G.Game.state == "JOIN" then return nil, "people are joining a table with a 1 right now, wait for the rolls" end
   local d = db()
   d.drseq = (tonumber(d.drseq) or 0) + 1
-  local id = K.MyName() .. ":dr" .. d.drseq
+  local id = K.MyName() .. ":dr" .. d.drseq .. "-" .. K.Now()
   D.game = { id = id, foe = foe, start = start, wager = wager, max = start, rolls = {},
              mine = true, first = K.MyName(), state = "ASKED", at = K.Now(), chat = chat }
   Send("DRASK", id, start, wager)
@@ -295,7 +295,7 @@ function D.Finish(loser)
     G.Ledger.Add(loser, winner, g.wager)
     if G.AddRound then
       G.AddRound(g.id, { at = K.Now(), max = g.start, winner = winner, loser = loser, amount = g.wager,
-                         host = g.first, mode = "dr" })
+                         host = g.first, mode = "dr", s = true, g = G.GuildFor(winner, loser) })
       if G.Rebuild then G.Rebuild() end
     end
   end

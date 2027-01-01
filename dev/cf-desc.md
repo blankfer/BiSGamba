@@ -46,7 +46,9 @@ You can't fib a debt away: only the person who was owed can clear it. Pay someon
 
 ## Leaderboard
 
-Biggest winners and losers, all-time, with win and loss records. Deathrolls count too. Each round is stamped with the guild it was played in, so a guildie's bad night in a pug doesn't drag your guild's board down. A new guildie can take the most complete ledger with one button.
+Biggest winners and losers, all-time, with win and loss records, deathrolls too. Two boards side by side: **Pug** is every round you ever had, **Guild** is only games where both players are in your guild.
+
+No one person can bend it. Your Gamba reads the rolls in chat itself and a round counts when the result follows from them. A round you missed counts once two different people who saw it say the same. Nobody can add a made-up round alone, empty your board or replace it.
 
 ## On the phone
 

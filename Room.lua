@@ -370,6 +370,7 @@ R.PaintKey = paintKey
 function R.Hello()
   if R.lent or G.Studio and G.Studio.lent or (R.asked and now() - R.asked < 10) then return end
   R.asked = now()
+  G.Witness.Asked()
   G.Comm.Send("HI")
   Game.Sync()
 end
@@ -522,6 +523,8 @@ function R.Build()
   list.key:SetPoint("TOPRIGHT", list, "TOPRIGHT", -14, -6)
   list.key2 = GL.Key(list, { w = 96, h = 24, size = 12, word = "", fit = true, night = true, fn = function(self) if self.fn then self.fn() end end })
   list.key2:SetPoint("RIGHT", list.key, "LEFT", -6, 0)
+  list.key3 = GL.Key(list, { w = 96, h = 24, size = 12, word = "", fit = true, night = true, fn = function(self) if self.fn then self.fn() end end })
+  list.key3:SetPoint("RIGHT", list.key2, "LEFT", -18, 0)
 
   R.ticker = CreateFrame("Frame", nil, f)
   f:Place(db().room)
@@ -1101,6 +1104,8 @@ function R.Lines()
         gold = (r.net >= 0 and "+" or "-") .. K.Gold(math.abs(r.net)), colour = r.net >= 0 and "good" or "warn" }
     end
     if #out == 0 then out[1] = { text = "Nobody has played a round yet", dim = true } end
+    local n = G.Witness.Waiting()
+    if n > 0 then out[#out + 1] = { text = n == 1 and "1 more round waits: only one person saw it" or n .. " more rounds wait: only one person saw them", dim = true } end
   end
   return out
 end
@@ -1124,15 +1129,17 @@ function R.PaintList()
   end
   local L = R.list
   if R.tab == "BOARD" then
-    local guild = G.Scope() == "guild"
-    L.head:SetText(guild and "Who won and lost the most in your guild" or "Who won and lost the most, everybody you played")
-    setKey(L.key, { word = guild and "Guild" or "Everybody", tip = "Only your guild, or every round you played", fn = function() G.Own.scope(guild and "all" or "guild") R.Paint() end })
-    local who, count = G.BestLedger()
-    if who then setKey(L.key2, { word = "Take " .. first(who) .. "'s", tip = ("%s knows %d rounds, you know %d. Takes theirs instead of yours"):format(first(who), count, G.RoundCount()), fn = function() G.Adopt(who) end })
-    else setKey(L.key2, { word = "Ask for missing", tip = "Asks the group for rounds you were not there for", fn = function() Game.Sync() R.Say("Asked the group", "good") end }) end
+    -- two boards side by side, the one you look at gold: PUG = everything, GUILD = only among guildmates
+    local guild, name = G.Scope() == "guild", G.MyGuild()
+    L.head:SetText(guild and "Only games inside your guild" or "Every round, whoever played")
+    setKey(L.key, { word = "Pug", tip = "All of it: every round, whoever played", fn = function() G.Own.scope("all") R.scroll = 0 R.Paint() end })
+    setKey(L.key2, { word = "Guild", tip = name and "Only games where both are in your guild" or "You are in no guild", off = not name,
+      fn = function() G.Own.scope("guild") R.scroll = 0 R.Paint() end })
+    paintKey(guild and L.key2 or L.key, true)
+    setKey(L.key3, { word = "Ask the group", tip = "For rounds you were not there for. One counts when two different people who saw it say the same", fn = function() Game.Sync(true) R.Say("Asked the group", "good") end })
   else
     L.head:SetText("What is still owed")
-    L.key:Hide() L.key2:Hide()
+    L.key:Hide() L.key2:Hide() L.key3:Hide()
   end
 end
 

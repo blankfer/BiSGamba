@@ -457,7 +457,7 @@ assert(#TOC >= 2, "the TOC lists files")
 -- DeckApp.lua (22 Nov 2026): the phone's app, after the table, before the API
 -- Studio.lua (12 Dec 2026): BiS Studio's shot list, after every window it stages, before the API that hands it out
 -- Room.lua (31 Dec 2026): the round table, in front of the window from before
-assert(TOC[#TOC - 7] == "BiSGamba.lua" and TOC[#TOC - 6] == "Deathroll.lua" and TOC[#TOC - 5] == "Table.lua" and TOC[#TOC - 4] == "Room.lua" and TOC[#TOC - 3] == "Duel.lua"
+assert(TOC[#TOC - 8] == "BiSGamba.lua" and TOC[#TOC - 7] == "Witness.lua" and TOC[#TOC - 6] == "Deathroll.lua" and TOC[#TOC - 5] == "Table.lua" and TOC[#TOC - 4] == "Room.lua" and TOC[#TOC - 3] == "Duel.lua"
   and TOC[#TOC - 2] == "DeckApp.lua" and TOC[#TOC - 1] == "Studio.lua" and TOC[#TOC] == "API.lua",
   "BiSGamba.lua, then Deathroll.lua, Table.lua, DeckApp.lua and Studio.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
 for _, f in ipairs(TOC) do
@@ -508,10 +508,13 @@ end
 BiSGambaDB = { classic = true, stats = { Oldtimer = 250 }, view = "table", autoJoin = true, wager = 100 }
 fire("ADDON_LOADED", "BiSGamba")
 fire("PLAYER_LOGIN")
+SlashCmdList.BISGAMBA("scope pug")
 check(type(BiSGambaDB.stats.Oldtimer) == "table" and BiSGambaDB.stats.Oldtimer.net == 250,
   "old net-only stats survive the upgrade")
 check(BiSGambaDB.base.Oldtimer and BiSGambaDB.base.Oldtimer.net == 250,
   "and are carried over as the base the rounds build on")
+SlashCmdList.BISGAMBA("scope guild")
+check(BiSGambaDB.stats.Oldtimer == nil, "but a total nobody knows the guild of is off the guild's board")
 check(BiSGambaDB.view == "3d", "the dead table view is migrated away - to 3D, the default since dbver 7")
 check(BiSGambaDB.autoJoin == false, "autojoin migrated off")
 check(BiSGambaDB.dbver == 9, "stamped with the current version")
@@ -1146,6 +1149,7 @@ SlashCmdList.BISGAMBA("reset")
 ---------------------------------------------------------------- crafted messages are refused
 SlashCmdList.BISGAMBA("reset")
 BiSGambaDB.debts = {}
+G.Witness.ones, G.Witness.rolls = {}, {}                 -- (the clock stands still here: a 1 of the test before is not one of this)
 -- a stranger who opens a table then declares a result cannot write a debt
 from("Dps2", "OPEN", "100")
 from("Dps2", "DONE", "Dps2", "Kumlust", "999", "100", "1")
@@ -1553,30 +1557,6 @@ check(G.Stat("Kumlust").net == 20 and G.Stat("Kumlust").wins == 1 and G.Stat("Ku
 -- the same round again changes nothing, however it arrives
 check(G.AddRound("Kumlust:1", { at = 100, max = 100, winner = "Kumlust", loser = "Dps2", amount = 30, g = "The Lanterns" }) == false, "a repeat is ignored")
 check(G.Stat("Kumlust").net == 20, "and the board does not move")
--- somebody who was there for a round we missed
-addon = {}
-from("Dps2", "IDS", "Kumlust:1", "Dps2:7", "Kumlust:2")
-runTimers()
-check(sent("NEED\tDps2:7"), "we ask only for the one we lack: " .. tostring(sent("NEED")))
-from("Dps2", "ROUND", "Dps2:7|300|100|Dps2|Kumsecration|45|Dps2|The Lanterns")
-check(G.Stat("Dps2").net == 25 and G.Stat("Dps2").games == 3 and G.Stat("Kumsecration").net == -45, "the missing round is folded in")
-check(chat[#chat]:find("picked up 1 round"), "and it says so: " .. lastChat())
--- asked for ours, we hand them over
-addon = {}
-from("Kumsecration", "SYNC")
-runTimers()
-check(sent("IDS"), "we answer a sync with our ids")
-addon = {}
-from("Kumsecration", "NEED", "Kumlust:2")
-runTimers()
-local r = sent("ROUND")
-check(r and r:find("Kumlust:2|") and r:find("|Dps2|Kumlust|10|"), "and post the round itself: " .. tostring(r))
-check(r and r:find("The Lanterns"), "with the guild it was played in")
--- an unsolicited round we never asked for is ignored: no poisoning our ledger
-local kNet = G.Stat("Kumlust").net
-from("Dps2", "ROUND", "Kumlust:1|100|100|Dps2|Kumlust|999|Kumlust|The Lanterns")
-check(G.Stat("Kumlust").net == kNet, "an unsolicited round is ignored - the ledger is not poisoned")
-check(BiSGambaDB.rounds["Kumlust:1"].amount == 30, "and the real round is untouched")
 -- a real round stamps an id and broadcasts it
 addon = {}
 SlashCmdList.BISGAMBA("start 100")
@@ -1586,8 +1566,9 @@ fire("CHAT_MSG_SYSTEM", "Kumlust rolls 90 (1-100)")
 fire("CHAT_MSG_SYSTEM", "Dps2 rolls 40 (1-100)")
 runTimers()
 local done = sent("DONE")
-check(done and done:find("Kumlust:3"), "the settled round carries its id: " .. tostring(done))
-check(BiSGambaDB.rounds["Kumlust:3"], "and lands in the ledger")
+local newId = done and done:match("([^\t]+:%d+%-%d+)")
+check(newId, "the settled round carries its id: " .. tostring(done))
+check(newId and BiSGambaDB.rounds[newId], "and lands in the ledger")
 -- a pug round must not touch the guild board
 G.AddRound("Kumlust:9", { at = 400, max = 100, winner = "Kumlust", loser = "Dps3", amount = 1000, host = "Kumlust" })
 check(G.Stat("Dps3").games == 0, "a pug round is off the guild board")
@@ -1609,90 +1590,14 @@ check(done2 and done2:find("The Lanterns"), "the DONE carries the guild: " .. to
 SlashCmdList.BISGAMBA("rounds")
 -- wiping needs to be meant
 SlashCmdList.BISGAMBA("wipestats")
-check(next(BiSGambaDB.rounds) ~= nil and chat[#chat]:find("wipe theirs too"), "wipestats spells out the options: " .. lastChat())
+check(next(BiSGambaDB.rounds) ~= nil and chat[#chat]:find("wipestats yes"), "wipestats says what it does first: " .. lastChat())
 SlashCmdList.BISGAMBA("wipestats yes")
-check(next(BiSGambaDB.rounds) == nil and next(BiSGambaDB.stats) == nil and BiSGambaDB.seq == 0, "and then wipes everything")
+check(next(BiSGambaDB.rounds) == nil and next(BiSGambaDB.stats) == nil and BiSGambaDB.seq > 0, "and then empties it; the counter goes on, so no id comes twice")
 check(#G.Board() == 0, "board is empty")
 SlashCmdList.BISGAMBA("reset")
 
----------------------------------------------------------------- adopting a fuller ledger
-SlashCmdList.BISGAMBA("reset")
-BiSGambaDB.rounds, BiSGambaDB.base, BiSGambaDB.stats, BiSGambaDB.seq = {}, {}, {}, 0
-G.Rebuild()
-G.AddRound("Kumlust:1", { at = 10, max = 100, winner = "Kumlust", loser = "Dps2", amount = 5, host = "Kumlust", g = "The Lanterns" })
-G.UI:Show(); if not G.UI.boardPanel.shown then G.UI:ToggleBoard() end
-check(not G.UI.adoptBtn.shown, "no adopt button when nobody has more than us")
--- somebody answers a sync with a bigger ledger
-from("Dps2", "SIZE", "42")
-G.UI:Refresh()
-local who, n = G.BestLedger()
-check(who == "Dps2" and n == 42, "we notice who holds the most")
-check(G.UI.adoptBtn.shown, "and the button appears")
--- adopting asks first, and does not touch anything until the whole thing lands
-popup = nil; addon = {}
-G.UI.adoptBtn.scripts.OnClick()
-check(popup and popup.text:find("Replace your BiS Gamba ledger with Dps2"), "it asks: " .. tostring(popup and popup.text))
-check(BiSGambaDB.rounds["Kumlust:1"], "nothing gone yet")
-acceptPopup(); runTimers(1)
-check(sent("GIVEALL"), "we ask them for the lot")
-check(BiSGambaDB.rounds["Kumlust:1"], "and still keep ours while it is in flight")
--- a transfer that stops halfway must not destroy what we have
-from("Dps2", "ALL", "Dps2:1|20|100|Dps2|Kumsecration|11|Dps2|The Lanterns")
-from("Dps2", "ALLEND", "9")
-check(BiSGambaDB.rounds["Kumlust:1"], "a short transfer is refused")
-check(chat[#chat]:find("keeping yours"), "and says why: " .. lastChat())
--- a complete one replaces ours
-G.UI.adoptBtn.scripts.OnClick(); acceptPopup(); runTimers(1)
-from("Dps2", "ALL",
-  "Dps2:1|20|100|Dps2|Kumsecration|11|Dps2|The Lanterns",
-  "Dps2:2|30|100|Kumsecration|Dps2|4|Dps2|The Lanterns")
-from("Dps2", "ALLEND", "2")
-check(BiSGambaDB.rounds["Kumlust:1"] == nil, "ours is gone")
-check(BiSGambaDB.rounds["Dps2:1"] and BiSGambaDB.rounds["Dps2:2"], "theirs is in")
-check(G.Stat("Dps2").net == 11 - 4 and G.Stat("Kumsecration").net == 4 - 11, "board rebuilt from theirs")
-check(chat[#chat]:find("adopted Dps2's ledger %- 2 rounds"), "and it says so: " .. lastChat())
--- and we hand ours over when asked
-addon = {}
-from("Kumsecration", "GIVEALL")
-runTimers(1)
-local all = sent("ALL")
-check(all and all:find("Dps2:1|"), "we send our whole ledger on request: " .. tostring(all))
-check(sent("ALLEND\t2"), "with a count to check against")
-G.UI:ToggleBoard()
-SlashCmdList.BISGAMBA("reset")
-
----------------------------------------------------------------- wiping the board for everyone
-SlashCmdList.BISGAMBA("reset")
-BiSGambaDB.rounds, BiSGambaDB.base, BiSGambaDB.stats, BiSGambaDB.seq = {}, {}, {}, 0
-G.AddRound("Kumlust:1", { at = 100, max = 100, winner = "Kumlust", loser = "Dps2", amount = 30, host = "Kumlust", g = "The Lanterns" })
-check(G.Stat("Kumlust").net == 30, "a round on the books")
--- the button asks before it does anything
-popup = nil; addon = {}
-G.UI:ToggleBoard()
-G.UI.wipeBtn.scripts.OnClick()
-check(popup ~= nil and popup.text:find("for everyone"), "reset all asks first")
-check(G.Stat("Kumlust").net == 30, "and nothing is gone yet")
-acceptPopup(); runTimers()
-check(next(BiSGambaDB.rounds) == nil and #G.Board() == 0, "then it wipes ours")
-check(sent("WIPE"), "and tells everyone else")
--- on the other end it is a request, not an order
-G.AddRound("Dps2:2", { at = 100, max = 100, winner = "Dps2", loser = "Kumlust", amount = 40, host = "Dps2", g = "The Lanterns" })
-popup = nil
-from("Dps2", "WIPE")
-check(popup ~= nil and popup.text:find("Dps2 is resetting"), "a wipe from someone else asks: " .. tostring(popup and popup.text))
-check(next(BiSGambaDB.rounds) ~= nil, "and changes nothing until it is accepted")
-acceptPopup()
-check(next(BiSGambaDB.rounds) == nil, "accepting wipes ours too")
--- debts are not a scoreboard: they survive
-G.Ledger.Clear("Kumlust", "Dps2"); G.Ledger.Clear("Dps2", "Kumlust")
-G.Ledger.Add("Kumlust", "Dps2", 60)
-from("Dps2", "WIPE"); acceptPopup()
-check(select(1, G.Ledger.Net("Kumlust")) == 60, "a wipe leaves debts alone")
-G.Ledger.Clear("Kumlust", "Dps2")
-G.UI:ToggleBoard()
-SlashCmdList.BISGAMBA("reset")
-
----------------------------------------------------------------- leaderboard, crown and effects
+---------------------------------------------------------------- leaderboard, crown and effects (the pug board: made-up totals have no guild)
+SlashCmdList.BISGAMBA("scope pug")
 SlashCmdList.BISGAMBA("reset")
 BiSGambaDB.stats, BiSGambaDB.rounds = {}, {}
 BiSGambaDB.base = {
@@ -1743,6 +1648,7 @@ check(G.Stat("Kumsecration").net == -60 and G.Stat("Kumsecration").losses == 1, 
 check(G.Stat("Kumlust").best == 80, "best win remembered")
 check(G.Stat("Kumsecration").worst == 80, "worst loss remembered")
 check(G.Stat("Dps2").games == 5, "the middle roller's record is untouched")
+SlashCmdList.BISGAMBA("scope guild")
 G.UI:ToggleBoard()
 SlashCmdList.BISGAMBA("reset")
 
@@ -1770,11 +1676,6 @@ G.UI:Show()
 inCombat = true; fire("PLAYER_REGEN_DISABLED")
 inCombat = false; fire("PLAYER_REGEN_ENABLED")
 check(not G.UI.frame.shown, "and it does not come back after combat")
--- nor do other people's pop-ups
-popup = nil
-from("Dps2", "WIPE")
-check(popup == nil, "somebody else's reset does not pop up")
-check(chat[#chat]:find("wipestats yes"), "it tells you instead: " .. lastChat())
 -- but everything you click still works
 G.UI:Show()
 check(G.UI.frame.shown, "you can still open it yourself")
@@ -2823,6 +2724,7 @@ do
   -- at somebody else's table: believed only when it follows from the rolls, lowest first
   local function watched(...)
     SlashCmdList.BISGAMBA("reset") BiSGambaDB.debts = {}
+    G.Witness.ones, G.Witness.rolls = {}, {}
     from("Dps2", "OPEN", "100", "L") from("Dps2", "JOIN", "Dps2") from("Dps2", "JOIN", "Dps1") from("Dps2", "GO")
     from("Dps2", "ROLL", "Dps2", "90") from("Dps2", "ROLL", "Dps1", "15")
     from("Dps2", "DONE", ...)
@@ -2868,8 +2770,8 @@ do
   ok = D.Challenge("  Frank G ", 1000, 50)
   check(ok and D.game.state == "ASKED" and D.game.foe == "Frank G", "a guildmate outside the group can be challenged")
   runTimers(1)
-  check(addon[#addon - 1]:find("^DRASK\t[^\t]+:dr%d+\t1000\t50$"), "the challenge goes out: " .. addon[#addon - 1])
-  check(last():find("^DRLIVE\t[^\t]+:dr%d+\t[^\t]+\t1000\t50\tA\t%-$"), "and the group hears there is one to watch: " .. last())
+  check(addon[#addon - 1]:find("^DRASK\t[^\t]+:dr%d+%-%d+\t1000\t50$"), "the challenge goes out: " .. addon[#addon - 1])
+  check(last():find("^DRLIVE\t[^\t]+:dr%d+%-%d+\t[^\t]+\t1000\t50\tA\t%-$"), "and the group hears there is one to watch: " .. last())
   local id = D.game.id
   check(not D.Challenge("Dps2", 100, 1), "one deathroll at a time")
   from("Frank G", "DRYES", id)
@@ -3934,6 +3836,10 @@ end
 -- THE ROUND TABLE (Room.lua)
 assert(loadfile("dev/room_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, strip = strip, Frame = Frame, runTimers = runTimers,
   rolled = rolled, group = group, newFrame = newFrame, fight = function(on) inCombat = on fire(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED") end })
+
+-- THE LEADERBOARD NO ONE PERSON CAN TAINT (Witness.lua)
+assert(loadfile("dev/witness_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, runTimers = runTimers, addon = function() return addon end,
+  group = group, guildies = guildies, chat = chat, popup = function(v) if v ~= nil then popup = v or nil end return popup end, accept = acceptPopup })
 
 -- THE DEATHROLL, FACE TO FACE (Duel.lua)
 assert(loadfile("dev/duel_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, strip = strip, runTimers = runTimers, addon = function() return addon end,

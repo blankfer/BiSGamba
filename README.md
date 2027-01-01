@@ -67,18 +67,23 @@ debt they owe by fibbing.
 records. At the table the all-time winner wears a gold aura, the biggest loser
 burns, and the host wears a crown.
 
-The board is built from a shared ledger of settled rounds, each stamped with a
-host id, so two people who saw different rounds trade ids and fill each other's
-gaps - by itself when the window opens, or on **sync**. A brand-new guildie can
-take somebody's whole ledger with the **sync** button that appears beside
-whoever holds the most (`/bisgamba adopt`); it is a restore, not a merge, and
-nothing of yours is touched until their whole ledger has arrived.
+Two boards: **Pug** is every round, all of your history. **Guild** is only games where
+both players are in your guild, and it lists only who is in the guild now
+(`/bisgamba scope pug` / `scope guild`).
 
-Each round is stamped with the guild it was played in, and the board shows guild
-rounds only by default, so a guildie's bad night in a pug can't drag the guild's
-board down. The button at the top of the panel switches guild-only / everyone
-(`/bisgamba scope`). **reset all** wipes the board for the whole group - each
-person confirms on their own machine, and debts are kept.
+**No one person can bend it.** A round counts when
+
+- your own Gamba saw it: every 1 and every `/roll` stood in your chat and the result
+  follows from them, or
+- two different people who saw it that way say the same. One person's word waits, and
+  the board says how many rounds are waiting. For the guild's board both of them have
+  to be in the guild.
+
+Missing rounds are asked for when the window opens, or with **Ask the group**
+(`/bisgamba sync`). Nobody passes on what they only heard. Nobody can empty your board
+or replace it; `/bisgamba wipestats yes` empties your own, and debts are kept. Two
+people who lie together can still tell the same made-up round: keep an eye on
+`/bisgamba rounds`.
 
 ## Sound
 
@@ -146,14 +151,12 @@ A copy that was already installed keeps what it had.
 /bisgamba config       the settings window (options | settings)
 /bisgamba debts        print who owes who
 /bisgamba board        the leaderboard, biggest winners first
-/bisgamba sync         swap missing rounds with the group so the board agrees
-/bisgamba adopt [who]  throw your ledger away and take theirs whole
+/bisgamba sync         ask the group for rounds you were not there for
 /bisgamba rounds       the round ledger the leaderboard is built from
 /bisgamba rebuild      recompute the leaderboard from the ledger
 /bisgamba history      the last ten rounds
-/bisgamba scope [guild|all]   whether pug rounds count on the board
-/bisgamba wipestats yes       throw away your ledger
-/bisgamba wipestats all       ask everyone with the addon to wipe theirs too
+/bisgamba scope [guild|pug]   the guild's board, or every round
+/bisgamba wipestats yes       empty your own board
 /bisgamba paid A B     mark A's debt to B paid
 /bisgamba clear        wipe every debt
 /bisgamba flat         toggle: loser pays the difference (default) or the full wager

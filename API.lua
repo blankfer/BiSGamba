@@ -15,7 +15,8 @@
 -- Names are as BiS Gamba keeps them: the realm-less name ("Kumlust"; Forever's whole "Name Surname").
 -- A caller may pass "Name-Realm"; the realm is dropped. Gold is whole gold (not copper). Times are
 -- GetServerTime() seconds. The board follows the player's own scope setting ("guild" = rounds played
--- among guildmates only, "all" = every round).
+-- among guildmates only, "all" = every round). A round counts when this client saw it in chat, or when two
+-- different people who saw it say the same (Witness.lua): one person's word is never in any of these answers.
 --
 -- A record (Leaderboard, Standing):
 --   { name =, net = (gold won minus lost), wins =, losses =, games =, best = (biggest win),

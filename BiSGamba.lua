@@ -88,6 +88,7 @@ local function Gold(n) return Commas(n) .. "g" end
 local HEAD_H   = 76                 -- title + controls + status
 local PAD      = 8
 local MAX_ROLL = 1000000
+G.MAX_ROLL = MAX_ROLL
 -- hover (Arn, 6 Nov 2026): a wash clearly seen; over art or text (a HIGHLIGHT layer) only a tint, the bar pops
 local HOVER = { WASH = 0.32, TINT = 0.22 }
 
@@ -372,7 +373,9 @@ local defaults = {
   history = {},        -- last rounds: { at=, max=, high=, low=, amount=, rolls={name=roll} }
   stats = {},          -- derived from base + rounds; never edited directly
   base = {},           -- what was on the books before rounds were recorded
-  rounds = {},         -- [id] = { at, max, winner, loser, amount, host }
+  rounds = {},         -- [id] = { at, max, winner, loser, amount, host, g = guild, s = seen here, w = { who told it } } (Witness.lua)
+  told = {},           -- [id] = { versions }: rounds only one person spoke for; they count nowhere yet
+  gbase = {},          -- [guild] = totals of that guild's rounds too old to keep one by one (base: everybody's)
   seq = 0,             -- our own round counter, for stamping ids
 }
 
@@ -576,7 +579,7 @@ G.Ledger = Ledger
 --- Every settled round, keyed by an id the host stamps on it. The leaderboard is
 --- derived from these, so two people who saw different rounds can fill each
 --- other's gaps and end up agreeing.
-local MAX_ROUNDS = 400
+local MAX_ROUNDS, FOLD = 2000, 200      -- past that the oldest are added up (base, gbase) and only their sum is kept: nothing is lost
 
 local function BlankRecord()
   return { net = 0, wins = 0, losses = 0, games = 0, best = 0, worst = 0 }
@@ -591,43 +594,58 @@ function G.Scope()
   return MyGuild() and "guild" or "all"
 end
 
-function Rebuild()
-  local out = {}
-  local guildOnly = G.Scope() == "guild"
-  local myGuild = MyGuild()
+--- Add one round to a set of records.
+local function Tally(out, rd)
+  local amount = tonumber(rd.amount) or 0
+  if not rd.winner or not rd.loser or amount <= 0 then return end
   local function rec(name)
     local r = out[name]
     if not r then r = BlankRecord(); out[name] = r end
     return r
   end
-  for name, r in pairs(db.base or {}) do
-    local o = rec(name)
-    o.net, o.wins, o.losses = r.net or 0, r.wins or 0, r.losses or 0
-    o.games, o.best, o.worst = r.games or 0, r.best or 0, r.worst or 0
+  local w, l = rec(rd.winner), rec(rd.loser)
+  w.net = w.net + amount; w.wins = w.wins + 1; w.games = w.games + 1
+  if amount > w.best then w.best = amount end
+  l.net = l.net - amount; l.losses = l.losses + 1; l.games = l.games + 1
+  if amount > l.worst then l.worst = amount end
+end
+
+function Rebuild()
+  local out = {}
+  local guildOnly = G.Scope() == "guild"
+  local myGuild = MyGuild()
+  -- what was added up before: everybody's, or this guild's own (a total from before rounds were kept says no guild)
+  for name, r in pairs((guildOnly and (db.gbase or {})[myGuild] or not guildOnly and db.base) or {}) do
+    local o = BlankRecord()
+    for k in pairs(o) do o[k] = tonumber(r[k]) or 0 end
+    out[name] = o
   end
   for _, rd in pairs(db.rounds or {}) do
-    local amount = tonumber(rd.amount) or 0
     -- a round only counts toward the guild board if it was played among guildmates
-    local counts = not guildOnly or (rd.g ~= nil and rd.g == myGuild)
-    if counts and rd.winner and rd.loser and amount > 0 then
-      local w, l = rec(rd.winner), rec(rd.loser)
-      w.net = w.net + amount; w.wins = w.wins + 1; w.games = w.games + 1
-      if amount > w.best then w.best = amount end
-      l.net = l.net - amount; l.losses = l.losses + 1; l.games = l.games + 1
-      if amount > l.worst then l.worst = amount end
-    end
+    if not guildOnly or (rd.g ~= nil and rd.g == myGuild) then Tally(out, rd) end
   end
   db.stats = out
 end
 G.Rebuild = Rebuild
 
---- Drop the oldest rounds so the table cannot grow without end.
+--- Too many to keep one by one: the oldest are added up. Nothing from before the cut is taken from anybody again.
 local function TrimRounds()
+  local n = 0
+  for _ in pairs(db.rounds) do n = n + 1 end
+  if n <= MAX_ROUNDS then return end
   local list = {}
   for id, rd in pairs(db.rounds) do list[#list + 1] = { id = id, at = rd.at or 0 } end
-  if #list <= MAX_ROUNDS then return end
-  table.sort(list, function(a, b) return a.at > b.at end)
-  for i = MAX_ROUNDS + 1, #list do db.rounds[list[i].id] = nil end
+  table.sort(list, function(a, b) if a.at == b.at then return a.id < b.id end return a.at > b.at end)
+  for i = MAX_ROUNDS - FOLD + 1, #list do
+    local rd = db.rounds[list[i].id]
+    Tally(db.base, rd)
+    if rd.g then
+      db.gbase[rd.g] = db.gbase[rd.g] or {}
+      Tally(db.gbase[rd.g], rd)
+    end
+    db.rounds[list[i].id] = nil
+    db.since = math.max(db.since or 0, list[i].at)
+  end
 end
 
 --- Record one round. Returns true when it was new, and "conflict" when we
@@ -640,22 +658,24 @@ local function AddRound(id, rd, overwrite)
   if (tonumber(rd.at) or 0) > Now() + 600 or rd.amount > MAX_ROLL then return false end
   local have = db.rounds[id]
   if have and not overwrite then
-    if have.winner ~= rd.winner or have.loser ~= rd.loser or have.amount ~= rd.amount then
-      return false, "conflict"
-    end
-    return false
+    if have.winner == rd.winner and have.loser == rd.loser and have.amount == rd.amount then return false end
+    -- an id used twice (an older Gamba that lost its counter), and this one we saw ourselves: both are real
+    if not rd.s then return false, "conflict" end
+    id = id .. "~" .. Now()
   end
   db.rounds[id] = rd
+  if db.told then db.told[id] = nil end
   TrimRounds()
   Rebuild()
   return true
 end
 G.AddRound = AddRound
 
---- Throw the ledger away and start everyone at zero. Debts are left alone -
---- what people owe each other is not a scoreboard.
+--- Empty OUR board. Debts are left alone - what people owe each other is not a scoreboard. Nobody can do it for
+--- anybody else, and what was before is not taken back from others.
 function G.WipeStats()
-  db.rounds, db.base, db.stats, db.history, db.seq = {}, {}, {}, {}, 0
+  db.rounds, db.base, db.gbase, db.told, db.stats, db.history = {}, {}, {}, {}, {}, {}
+  db.since = Now()
   Rebuild()
 end
 
@@ -667,7 +687,7 @@ local function NextRoundID()
   -- a round we still hold, or the new round would be dropped as a conflict
   repeat
     db.seq = (tonumber(db.seq) or 0) + 1
-    id = me .. ":" .. db.seq
+    id = me .. ":" .. db.seq .. "-" .. Now()      -- the time too: a lost counter never makes the same id twice
   until not db.rounds[id]
   return id
 end
@@ -691,11 +711,46 @@ G.Stat = Stat
 --- window a pretend book to draw from - never written into the saved one.
 function G.Stats() return db.stats end
 
---- everybody who has ever played, best net first
+--- Who is in our guild, off the roster (asked twice a minute at most). nil = the list is not all there.
+local function Roster()
+  local R = G.roster
+  if R and GetTime() - R.at < 30 then return R.names end
+  local names
+  if MyGuild() and GetNumGuildMembers and GetGuildRosterInfo then
+    local all, online = GetNumGuildMembers()
+    all, online = Known(all) or 0, Known(online)
+    local short = GetGuildRosterShowOffline and not GetGuildRosterShowOffline() and all == online     -- only who is online is listed
+    if all > 0 and not short then
+      names = {}
+      for i = 1, all do
+        local n = Plain((GetGuildRosterInfo(i)))
+        if not n then names = nil break end
+        names[Bare(n)] = true
+      end
+    end
+  end
+  G.roster = { at = GetTime(), names = names }
+  return names
+end
+--- In our guild? The client's own word for somebody in the group, the roster for everybody else.
+function G.InGuild(name)
+  if not name or not MyGuild() then return false end
+  if name == MyName() then return true end
+  local unit = UnitFor(name)
+  if unit and UnitIsInMyGuild then
+    local ok, v = pcall(UnitIsInMyGuild, unit)
+    if ok and Known(v) ~= nil then return Known(v) and true or false end
+  end
+  local names = Roster()
+  return names ~= nil and names[name] == true
+end
+
+--- everybody who has ever played, best net first. The guild's board: only who is in the guild now.
 function G.Board()
   local list = {}
+  local names = G.Scope() == "guild" and Roster() or nil
   for name, r in pairs(G.Stats()) do
-    if type(r) == "table" and (r.games or 0) > 0 then list[#list + 1] = { name = name, r = r } end
+    if type(r) == "table" and (r.games or 0) > 0 and (not names or names[name] or G.InGuild(name)) then list[#list + 1] = { name = name, r = r } end
   end
   table.sort(list, function(a, b)
     if a.r.net == b.r.net then return a.name < b.name end
@@ -1368,19 +1423,13 @@ end
 --- The guild a round belongs to: ours, but only when both people who settled it
 --- are in it. Anything else is a pug round and stays off the guild board.
 local function GuildFor(a, b)
-  local g = MyGuild()
-  if not g then return nil end
-  local function inGuild(name)
-    if name == MyName() then return true end
-    local unit = UnitFor(name)
-    if not unit or not UnitIsInMyGuild then return false end
-    return UnitIsInMyGuild(unit) and true or false
-  end
-  if inGuild(a) and inGuild(b) then return g end
-  return nil
+  return G.InGuild(a) and G.InGuild(b) and MyGuild() or nil
 end
+G.GuildFor = GuildFor
 
-local function Book(id, winner, loser, amount, guild)
+--- `seen`: it follows from what stood in our own chat. Otherwise it is the host's word: the debt is booked, the board waits
+--- for a second witness (Witness.lua).
+local function Book(id, winner, loser, amount, seen)
   -- A round already on file under this id, with the same result, is a genuine
   -- duplicate - skip it. One with a DIFFERENT result is a poison entry somebody
   -- filed before the host's word arrived: fall through, overwrite it, and pay.
@@ -1397,9 +1446,12 @@ local function Book(id, winner, loser, amount, guild)
   Ledger.Add(loser, winner, amount)
   local rolls = {}
   for _, name in ipairs(Game.order) do rolls[name] = Game.players[name].roll end
-  -- the host's word on its own round beats anything already filed under that id
-  AddRound(id, { at = Now(), max = Game.max, winner = winner, loser = loser,
-                 amount = amount, host = Game.host, g = guild }, true)
+  local rd = { at = Now(), max = Game.max, winner = winner, loser = loser, amount = amount, host = Game.host }
+  if seen then
+    rd.s, rd.g = true, GuildFor(winner, loser)
+    local have = db.rounds[id]
+    AddRound(id, rd, have ~= nil and not have.s)          -- our own eyes beat what two others told us
+  else G.Witness.Told(id, rd, Game.host) end
   table.insert(db.history, 1, { at = Now(), max = Game.max, high = winner, low = loser,
     amount = amount, rolls = rolls, host = Game.host, id = id })
   while #db.history > 50 do table.remove(db.history) end
@@ -1419,7 +1471,7 @@ function Game.Settle(winner, loser)
   local id = NextRoundID()
   local guild = GuildFor(winner, loser)
   Comm.Send("DONE", winner, loser, amount, Game.high, Game.low, id, guild or "-")
-  Book(id, winner, loser, amount, guild)
+  Book(id, winner, loser, amount, true)
   -- one line says it all: both rolls (or that there was none), who owes whom, how much
   local p = Game.players[loser]
   local low = Game.low == 0 and " never rolled" or (" " .. Game.low .. (p and p.tieRoll == 0 and " and no second roll" or ""))
@@ -1473,254 +1525,23 @@ function Game.OnChat(text, sender)
   end
 end
 
---- A wipe has to be agreed to on every machine, so nobody can clear the guild's
---- board by fat-fingering a slash command.
-local function AskToWipe(who)
-  local mine = who == nil
-  if not mine and db.neverOpen then
-    Print((who or "somebody") .. " is resetting the leaderboard - " .. T.text("ink", "/bisgamba wipestats yes") .. " to follow suit")
-    return
-  end
-  local text = mine and "Wipe the BiS Gamba leaderboard for everyone? Debts are kept."
-    or ((who or "somebody") .. " is resetting the BiS Gamba leaderboard.\nWipe yours too? Debts are kept.")
+--- Empty our own board, after asking. There is no way to ask anybody else to.
+local function AskToWipe()
+  local text = "Empty your BiS Gamba leaderboard? Only yours, on this computer. Debts are kept."
+  local function go() G.WipeStats() Print("your leaderboard is empty") UI:Refresh() end
   if not StaticPopupDialogs or not StaticPopup_Show then
-    -- no popup on this client: say what to type instead
     Warn(text)
-    Print("type " .. T.text("ink", "/bisgamba wipestats yes") .. " to wipe yours")
+    Print("type " .. T.text("ink", "/bisgamba wipestats yes") .. " to do it")
     return
   end
-  StaticPopupDialogs["BISGAMBA_WIPE"] = {
-    text = text,
-    button1 = mine and "Wipe everyone" or "Wipe mine",
-    button2 = CANCEL or "Cancel",
-    OnAccept = function()
-      G.WipeStats()
-      if mine then Comm.Send("WIPE") end
-      Print(mine and "leaderboard wiped, and everyone running the addon was asked to do the same"
-        or ("leaderboard wiped at " .. tostring(who) .. "'s request"))
-      UI:Refresh()
-    end,
-    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-  }
+  StaticPopupDialogs["BISGAMBA_WIPE"] = { text = text, button1 = "Empty mine", button2 = CANCEL or "Cancel", OnAccept = go,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3 }
   StaticPopup_Show("BISGAMBA_WIPE")
 end
 G.AskToWipe = AskToWipe
 
-----------------------------------------------------------------------------
--- Reconciling the leaderboard
---
--- Records are derived from rounds, and rounds carry a host-stamped id, so two
--- people only disagree when one of them never saw a round. Fix that by trading
--- id lists and posting the ones the other side is missing.
---
---   SYNC              "what rounds have you got?"
---   IDS  id id id     what I have (newest first, in chunks)
---   NEED id id id     send me these
---   ROUND id|at|max|winner|loser|amount|host
-----------------------------------------------------------------------------
-local SYNC_KEEP = 60          -- how far back we bother reconciling
-
---- A round's guild stamp is only believed from a guildmate; anybody else's
---- claim to have played a guild round is quietly dropped to "pug".
-local function TrustedGuild(g, sender)
-  if not g then return nil end
-  if g ~= MyGuild() then return g end            -- some other guild's business, keep as told
-  local unit = UnitFor(sender)
-  if unit and UnitIsInMyGuild and UnitIsInMyGuild(unit) then return g end
-  return nil
-end
-
---- Rounds we have asked somebody for, and are prepared to accept from them.
-local wanted = {}
-local WANT_TTL = 120
-
-
---- our newest round ids, newest first
-local function RecentIDs()
-  local list = {}
-  for id, rd in pairs(db.rounds) do list[#list + 1] = { id = id, at = rd.at or 0 } end
-  table.sort(list, function(a, b) return a.at > b.at end)
-  local out = {}
-  for i = 1, math.min(SYNC_KEEP, #list) do out[i] = list[i].id end
-  return out
-end
-
---- send a list of ids as however many messages it takes to stay under the cap
-local function SendIDs(op, ids, to)
-  local chunk = {}
-  local size = #op
-  local function flush()
-    if #chunk == 0 then return end
-    if to then Comm.SendTo(to, op, unpack(chunk)) else Comm.Send(op, unpack(chunk)) end
-    chunk, size = {}, #op
-  end
-  for _, id in ipairs(ids) do
-    if size + #id + 1 > 230 or #chunk >= 20 then flush() end
-    chunk[#chunk + 1] = id
-    size = size + #id + 1
-  end
-  flush()
-end
-
-function Game.Sync()
-  Comm.Send("SYNC")
-end
-
---- somebody listed what they have: ask for anything we are missing
-local function WantFrom(sender, parts)
-  local want = {}
-  for i = 2, #parts do
-    local id = parts[i]
-    if id and id ~= "" and not db.rounds[id] then
-      want[#want + 1] = id
-      wanted[id] = { from = sender, at = GetTime() }
-    end
-  end
-  if #want > 0 then SendIDs("NEED", want, sender) end
-end
-
-local function RoundPayload(id, rd)
-  return ("%s|%d|%d|%s|%s|%d|%s|%s"):format(id, rd.at or 0, rd.max or 0,
-    rd.winner, rd.loser, rd.amount, rd.host or "?", rd.g or "-")
-end
-
-local function ParseRound(payload)
-  local f = {}
-  for piece in (tostring(payload) .. "|"):gmatch("(.-)|") do f[#f + 1] = piece end
-  local id, amount = f[1], tonumber(f[6])
-  local guild = f[8]
-  if guild == "-" or guild == "" then guild = nil end
-  if not id or id == "" or not f[4] or not f[5] or not amount then return nil end
-  return id, { at = tonumber(f[2]) or 0, max = tonumber(f[3]) or 0, winner = f[4],
-               loser = f[5], amount = amount, host = f[7], g = guild }
-end
-
-local function SendRounds(sender, parts)
-  for i = 2, #parts do
-    local rd = db.rounds[parts[i]]
-    if rd then Comm.SendTo(sender, "ROUND", RoundPayload(parts[i], rd)) end
-  end
-end
-
---- How many rounds we hold, and who else is holding how many. Sizes are only
---- kept for the session - they are a hint for the adopt button, nothing more.
-local function RoundCount()
-  local n = 0
-  for _ in pairs(db.rounds) do n = n + 1 end
-  return n
-end
-G.RoundCount = RoundCount
-Comm.sizes = {}
-
---- The person with a fuller ledger than ours, if there is one.
-function G.BestLedger()
-  local mine = RoundCount()
-  local who, best = nil, mine
-  local now = GetTime()
-  for name, e in pairs(Comm.sizes) do
-    if now - e.at < 600 and e.n > best then who, best = name, e.n end
-  end
-  return who, best
-end
-
-----------------------------------------------------------------------------
--- Adopting somebody else's ledger whole
---
--- A sync fills gaps both ways. Adopting is the other thing you sometimes want:
--- throw yours away and take theirs entire, the way you would restore a backup.
--- Nothing is thrown away until the whole ledger has arrived.
-----------------------------------------------------------------------------
-local Adopting = nil
-
-local function SendWholeLedger(to)
-  local list = {}
-  for id, rd in pairs(db.rounds) do list[#list + 1] = { id = id, rd = rd } end
-  table.sort(list, function(a, b) return (a.rd.at or 0) > (b.rd.at or 0) end)
-  local chunk, size, count = {}, 4, 0
-  local function flush()
-    if #chunk == 0 then return end
-    Comm.SendTo(to, "ALL", unpack(chunk))
-    chunk, size = {}, 4
-  end
-  for i = 1, math.min(#list, 300) do
-    local piece = RoundPayload(list[i].id, list[i].rd)
-    if size + #piece + 1 > 225 or #chunk >= 5 then flush() end
-    chunk[#chunk + 1] = piece
-    size = size + #piece + 1
-    count = count + 1
-  end
-  flush()
-  Comm.SendTo(to, "ALLEND", count)
-end
-
---- Ask one person for their whole ledger and take it in place of ours.
-function G.Adopt(who)
-  if not who or who == MyName() then return end
-  local function go()
-    Adopting = { who = who, rounds = {}, at = GetTime(), n = 0 }
-    Comm.SendTo(who, "GIVEALL")
-    Print(("asking %s for their ledger..."):format(who))
-    After(45, function()
-      if Adopting and Adopting.who == who and Adopting.at then
-        Adopting = nil
-        Warn(("%s never finished sending - your ledger is untouched"):format(who))
-      end
-    end)
-  end
-  local mine = RoundCount()
-  local text = ("Replace your BiS Gamba ledger with %s's?\n\nYours (%d rounds) is thrown away and theirs is used instead. Debts are kept."):format(who, mine)
-  if not StaticPopupDialogs or not StaticPopup_Show then Warn(text); go(); return end
-  StaticPopupDialogs["BISGAMBA_ADOPT"] = {
-    text = text, button1 = "Take theirs", button2 = CANCEL or "Cancel",
-    OnAccept = go, timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
-  }
-  StaticPopup_Show("BISGAMBA_ADOPT")
-end
-
-local function AdoptChunk(sender, parts)
-  if not Adopting or Adopting.who ~= sender then return end
-  for i = 2, #parts do
-    local id, rd = ParseRound(parts[i])
-    if id then rd.g = TrustedGuild(rd.g, sender) end
-    if id and not Adopting.rounds[id] and (tonumber(rd.at) or 0) <= Now() + 600 and rd.amount <= MAX_ROLL then
-      Adopting.rounds[id] = rd
-      Adopting.n = Adopting.n + 1
-    end
-  end
-end
-
-local function AdoptFinish(sender, count)
-  if not Adopting or Adopting.who ~= sender then return end
-  local got, want = Adopting.n, tonumber(count) or 0
-  if got < want then
-    Warn(("only %d of %s's %d rounds arrived - keeping yours"):format(got, sender, want))
-    Adopting = nil
-    return
-  end
-  db.rounds = Adopting.rounds
-  db.base, db.stats, db.history, db.seq = {}, {}, {}, 0
-  Adopting = nil
-  Rebuild()
-  Print(("adopted %s's ledger - %d rounds"):format(sender, got))
-  UI:Refresh()
-end
-
-local function TakeRound(payload, sender)
-  local id, rd = ParseRound(payload)
-  if not id then return false end
-  -- unsolicited rounds are not taken: we only file what we asked this person for
-  local w = wanted[id]
-  if not w or w.from ~= sender or GetTime() - w.at > WANT_TTL then return false end
-  wanted[id] = nil
-  rd.g = TrustedGuild(rd.g, sender)
-  local added, why = AddRound(id, rd)
-  if why == "conflict" then
-    local mine = db.rounds[id]
-    Warn(("%s has a different record for round %s (theirs: %s beat %s for %s; ours: %s beat %s for %s) - keeping ours"):format(
-      tostring(sender), id, rd.winner, rd.loser, Gold(rd.amount), mine.winner, mine.loser, Gold(mine.amount)))
-  end
-  return added
-end
+-- Rounds we were not there for: Witness.lua asks and decides, two people have to say the same.
+function Game.Sync(all) G.Witness.Ask(all) end
 
 -- the host replays the whole table to somebody who just asked
 function Game.Replay(who)
@@ -1791,42 +1612,7 @@ function Game.OnComm(msg, sender)
     if G.Deathroll then G.Deathroll.Replay(sender) end
     return
   end
-  if op == "WIPE" then
-    AskToWipe(sender)
-    return
-  end
-  if op == "SYNC" then
-    SendIDs("IDS", RecentIDs(), sender)
-    Comm.SendTo(sender, "SIZE", RoundCount())
-    return
-  elseif op == "SIZE" then
-    Comm.sizes[sender] = { n = tonumber(parts[2]) or 0, at = GetTime() }
-    UI:Refresh()
-    return
-  elseif op == "GIVEALL" then
-    SendWholeLedger(sender)
-    return
-  elseif op == "ALL" then
-    AdoptChunk(sender, parts)
-    return
-  elseif op == "ALLEND" then
-    AdoptFinish(sender, parts[2])
-    return
-  elseif op == "IDS" then
-    WantFrom(sender, parts)
-    return
-  elseif op == "NEED" then
-    SendRounds(sender, parts)
-    return
-  elseif op == "ROUND" then
-    local gained = 0
-    for i = 2, #parts do if TakeRound(parts[i], sender) then gained = gained + 1 end end
-    if gained > 0 then
-      Print(("picked up %d round%s from %s - leaderboard updated"):format(gained, gained == 1 and "" or "s", sender))
-      UI:Refresh()
-    end
-    return
-  end
+  if G.Witness.OnComm(op, sender, parts) then return end
   if op == "OPEN" then
     if Game.IsHost() and Game.Active() then
       Warn(sender .. " also opened a table - ignoring theirs")
@@ -1846,6 +1632,7 @@ function Game.OnComm(msg, sender)
     Game.state = "JOIN"
     Fresh(max)
     Game.lohi = parts[3] == "L"
+    G.Witness.Open()
     local hint = (db.neverOpen or db.autoOpen == false) and "  (/bisgamba to open the table)" or ""
     Print(sender .. " opened a table: " .. (Game.lohi and "Lo-Hi" or "Hi-Lo") .. ", /roll " .. max .. hint)
     UI:Event(Bare(sender) .. " deals - /roll " .. max, "gold")
@@ -1872,8 +1659,9 @@ function Game.OnComm(msg, sender)
       UI:Refresh()
     end
   elseif op == "GO" then
-    if Game.state == "JOIN" then Game.state = "ROLL"; Game.countdownEnd = nil; if not Game.CanRoll() then Sound.Play("go") end; UI:Refresh() end
+    if Game.state == "JOIN" then G.Witness.Go(); Game.state = "ROLL"; Game.countdownEnd = nil; if not Game.CanRoll() then Sound.Play("go") end; UI:Refresh() end
   elseif op == "REDO" then
+    G.Witness.Redo()
     for _, n in ipairs(Game.order) do
       local pl = Game.players[n]
       pl.roll, pl.tieRoll = nil, nil
@@ -1891,6 +1679,7 @@ function Game.OnComm(msg, sender)
     p[field] = roll
     UI:OnRoll(name, roll)
   elseif op == "TIE" then
+    G.Witness.TieOver()                          -- the one before it, if there was one
     Game.state = "TIE"
     Game.tieKind = (name == "low") and "low" or "high"
     Game.tied = {}
@@ -1909,6 +1698,7 @@ function Game.OnComm(msg, sender)
     -- claims, and the sum has to follow from those rolls. Anything else is
     -- somebody trying to write a debt onto the ledger by hand.
     local pw, pl = Game.players[winner or ""], Game.players[loser or ""]
+    if pl and low == 0 and not pl.roll then pl.roll = 0 end          -- called, never rolled: nobody sends a roll for that
     local top, bottom = Game.Worth(high), Game.Worth(low)
     local expected = (high and low) and Game.Cost(high, low) or nil
     local ok = (Game.state == "ROLL" or Game.state == "TIE")
@@ -1920,9 +1710,17 @@ function Game.OnComm(msg, sender)
       return
     end
     Game.high, Game.low = high, low
-    local guild = parts[8]
-    if guild == "-" or guild == "" then guild = nil end
-    Book(parts[7], winner, loser, amount, TrustedGuild(guild, sender))
+    -- and then against our own chat: the host says it, the chat proves it
+    local verdict = G.Witness.Verdict(winner, loser)
+    if verdict == "no" then
+      Warn(("ignored a result from %s: the rolls in chat say something else"):format(sender))
+      Game.state = "DONE"
+      UI:Refresh()
+      return
+    end
+    local id = parts[7]
+    if not id or id:sub(1, #sender + 1) ~= sender .. ":" then id = sender .. ":?" .. Now() end     -- a host names only its own rounds
+    Book(id, winner, loser, amount, verdict == "seen")
   elseif op == "CLOSE" then
     if Game.Active() then Game.state = "IDLE"; Game.countdownEnd = nil; UI:Refresh() end
   end
@@ -2995,7 +2793,7 @@ function UI:Build()
   local sync = SmallButton(f, "sync", 38)
   sync:SetPoint("RIGHT", board, "LEFT", -4, 0)
   sync.tip = "Swap missing rounds with the group so everyone's board agrees"
-  sync:SetScript("OnClick", function() Game.Sync(); Print("asking the group for any rounds we missed") end)
+  sync:SetScript("OnClick", function() Game.Sync(true); Print("asking the group for any rounds we missed") end)
   self.syncBtn = sync
 
   local debts = SmallButton(f, "debts", 44)
@@ -3292,24 +3090,16 @@ function UI:Build()
   end)
   self.scopeBtn = scope
 
-  local wipe = SmallButton(bp, "reset all", 62)
+  local wipe = SmallButton(bp, "empty mine", 62)
   wipe:SetSize(62, 16)
   wipe:SetPoint("RIGHT", scope, "LEFT", -4, 0)
-  wipe.tip = "Start everyone at zero. Asks each person to confirm; debts are kept."
-  wipe:SetScript("OnClick", function() G.AskToWipe(nil) end)
+  wipe.tip = "Empties your own board. Asks first; debts are kept."
+  wipe:SetScript("OnClick", function() G.AskToWipe() end)
   self.wipeBtn = wipe
 
   local caption = bp:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   caption:SetPoint("TOPLEFT", 8, -6)
   self.boardCaption = caption
-
-  -- Shown against whoever is holding the fullest ledger: take theirs instead of
-  -- yours. One button, moved to the right row (or the caption, if they have no
-  -- record of their own to sit beside).
-  local adopt = SmallButton(bp, "sync", 40)
-  adopt:SetSize(40, 14)
-  adopt:Hide()
-  self.adoptBtn = adopt
 
   self.boardRows = {}
   for i = 1, 10 do
@@ -3377,7 +3167,7 @@ function UI:Build()
       end
     end
   end)
-  f:SetScript("OnShow", function() Comm.Send("HI"); Game.Sync() end)
+  f:SetScript("OnShow", function() G.Witness.Asked(); Comm.Send("HI"); Game.Sync() end)
 end
 
 -- One grid for both views: the cells never move or change size, only the art
@@ -3701,16 +3491,6 @@ function UI:RefreshBoard()
   local guild = MyGuild()
   local caption = guildOnly and (guild or "guild") or "every round, pugs included"
 
-  -- who, if anyone, has more of the ledger than we do
-  local fuller, count = G.BestLedger()
-  local adopt = self.adoptBtn
-  adopt:Hide()
-  if fuller then
-    adopt.who = fuller
-    adopt.tip = ("Take %s's ledger instead of yours (%d rounds, you have %d)"):format(fuller, count, G.RoundCount())
-    adopt:SetScript("OnClick", function() G.Adopt(adopt.who) end)
-    SetHot(adopt, true)
-  end
   for i, row in ipairs(self.boardRows) do
     local e = list[i]
     if e then
@@ -3722,24 +3502,12 @@ function UI:RefreshBoard()
       row.net:SetText(T.text(r.net >= 0 and "good" or "warn",
         (r.net >= 0 and "+" or "-") .. Gold(math.abs(r.net))))
       row:Show()
-      if fuller and e.name == fuller then
-        adopt:ClearAllPoints()
-        adopt:SetPoint("LEFT", row.name, "RIGHT", 8, 0)
-        adopt:SetParent(row)
-        adopt:Show()
-      end
     else
       row:Hide()
     end
   end
-  -- they hold the fullest ledger but have never played: put it by the caption
-  if fuller and not adopt:IsShown() then
-    caption = caption .. "  -  " .. fuller .. " has " .. count .. " rounds"
-    adopt:SetParent(self.boardPanel)
-    adopt:ClearAllPoints()
-    adopt:SetPoint("LEFT", self.boardCaption, "RIGHT", 8, 0)
-    adopt:Show()
-  end
+  local waiting = G.Witness.Waiting()
+  if waiting > 0 then caption = caption .. ("  -  %d more, seen by one"):format(waiting) end
   self.boardCaption:SetText(T.text("muted", caption))
   if #list == 0 then
     local row = self.boardRows[1]
@@ -4168,10 +3936,8 @@ function UI:OptionSections()
         get = function() return db.whisper ~= false end, set = function(_, on) Own.whisper(on) end },
       { kind = "toggle", label = "select the amount",
         get = function() return db.autoCopy ~= false end, set = function(_, on) Own.autocopy(on) end },
-      { kind = "button", label = "wipe my ledger", button = "wipe",
-        action = function() G.WipeStats(); if UI.frame then UI:Refresh() end end },
-      { kind = "button", label = "reset board for all", button = "reset",
-        action = function() G.AskToWipe(nil) end },
+      { kind = "button", label = "empty my board", button = "empty",
+        action = function() G.AskToWipe() end },
     } },
     { title = "sound", rows = sound },
     { title = "display", rows = {
@@ -4414,7 +4180,7 @@ G.SHORT = {
   hid = "hidden", tbl = "table", nag = "nudge", rmnd = "remind", aj = "autojoin", copy = "autocopy",
   tell = "whisper", who = "users", hush = "quiet", size = "scale", snd = "sound", vox = "voice", pop = "popup",
   cls = "classic", sml = "small", nvr = "neveropen", cmbt = "combat", mini = "minimap", tdbg = "tradedebug", fix = "fixtrade",
-  take = "adopt", scp = "scope", wipe = "wipestats", rnds = "rounds", rbld = "rebuild", hist = "history",
+  scp = "scope", wipe = "wipestats", rnds = "rounds", rbld = "rebuild", hist = "history",
 }
 -- NO SHORT WORD, ON PURPOSE: these destroy at once, with no question asked - a three-letter slip must not wipe the
 -- table's debts or the round in play. (wipestats keeps "wipe": it still needs "yes" after it.)
@@ -4439,17 +4205,15 @@ local function Help()
     "/bisgamba config (opt) the settings window",
     "/bisgamba debts (owe)  print who owes who",
     "/bisgamba board (top)  the leaderboard, biggest winners first",
-    "/bisgamba sync         swap missing rounds with the group so the board agrees",
-    "/bisgamba adopt (take) [who]   throw your ledger away and take theirs whole",
+    "/bisgamba sync         ask the group for rounds you were not there for (two people have to say the same)",
     "/bisgamba rounds (rnds)   the round ledger the leaderboard is built from",
     "/bisgamba rebuild (rbld)  recompute the leaderboard from the ledger",
     "/bisgamba history (hist)  the last ten rounds",
     "/bisgamba hidden (hid) how often the game hid chat from the addon this session",
-    "/bisgamba scope (scp) [guild|all]   whether pug rounds count on the board",
+    "/bisgamba scope (scp) [guild|pug]   the guild's board, or every round",
     "/bisgamba dr [name]    deathroll one player in your group or guild",
     "/bisgamba hilo [gold] | lohi [gold]   open a table where the highest wins, or the lowest",
-    "/bisgamba wipestats (wipe) yes   throw away your ledger",
-    "/bisgamba wipestats (wipe) all   ask everyone with the addon to wipe theirs too",
+    "/bisgamba wipestats (wipe) yes   empty your own board",
     "/bisgamba paid A B     mark A's debt to B paid",
     "/bisgamba clear        wipe every debt (no short word: it asks nothing)",
     "/bisgamba flat         toggle: loser pays the difference (default) or the full wager",
@@ -4614,36 +4378,31 @@ local function Slash(msg)
   elseif cmd == "fixtrade" then Trade.FixStuck()
   elseif cmd == "reset" then Game.Reset(); Print("table reset")
   elseif cmd == "config" or cmd == "options" or cmd == "settings" or cmd == "opt" then UI:OpenConfig()
-  elseif cmd == "sync" then Game.Sync(); Print("asking the group for any rounds we missed")
-  elseif cmd == "adopt" then
-    local who = rest ~= "" and Bare(rest) or (G.BestLedger())
-    if who then G.Adopt(who) else Print("nobody has a fuller ledger than yours - open the board and hit sync first") end
+  elseif cmd == "sync" then Game.Sync(true); Print("asking the group for any rounds we missed")
   elseif cmd == "lohi" or cmd == "hilo" then
     UI:Show(); Game.Open(tonumber(rest), cmd)
   elseif (cmd == "dr" or cmd == "deathroll") and G.Deathroll then
     G.Deathroll.Slash(rest)
   elseif cmd == "scope" then
     local v = rest:lower()
+    if v == "pug" then v = "all" end
     db.boardScope = (v == "all" or v == "guild") and v or ((G.Scope() == "guild") and "all" or "guild")
     Rebuild(); Print("leaderboard: " .. (G.Scope() == "guild" and ("guild only (" .. tostring(MyGuild()) .. ")") or "every round")); UI:Refresh()
   elseif cmd == "wipestats" then
     local how = rest:lower()
     if how == "yes" then
       G.WipeStats(); Print("your leaderboard is wiped"); UI:Refresh()
-    elseif how == "all" then
-      AskToWipe(nil)
     else
       local n = 0
       for _ in pairs(db.rounds) do n = n + 1 end
-      Warn(("this throws away the round ledger (%d rounds) and everyone's record"):format(n))
-      Print("  " .. T.text("ink", "/bisgamba wipestats yes") .. " wipes yours")
-      Print("  " .. T.text("ink", "/bisgamba wipestats all") .. " asks everyone with the addon to wipe theirs too")
+      Warn(("this empties your own board (%d rounds), on this computer"):format(n))
+      Print("  " .. T.text("ink", "/bisgamba wipestats yes") .. " does it")
     end
   elseif cmd == "rounds" then
     local list = {}
     for id, rd in pairs(db.rounds) do list[#list + 1] = { id = id, rd = rd } end
     table.sort(list, function(a, b) return (a.rd.at or 0) > (b.rd.at or 0) end)
-    Print(("%d rounds on file"):format(#list))
+    Print(("%d rounds on file, %d more that only one person saw"):format(#list, G.Witness.Waiting()))
     for i = 1, math.min(15, #list) do
       local e = list[i]
       Print(("%s  /%d  %s beat %s for %s"):format(e.id, e.rd.max or 0, e.rd.winner, e.rd.loser, Gold(e.rd.amount)))
@@ -4745,6 +4504,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
   -- checks before anything asked whose it was. The prefix is asked first, secret-guarded.
   if event == "CHAT_MSG_ADDON" and (Hidden(a1) or a1 ~= PREFIX) then return end
   if Hidden(a1) or Hidden(a2) or Hidden((select(2, ...))) then
+    if event == "CHAT_MSG_SYSTEM" or CHAT[event] then G.Witness.Blind() end
     G.hidden[event] = (G.hidden[event] or 0) + 1
     if not toldHidden and Game.Active() and (event == "CHAT_MSG_SYSTEM" or CHAT[event]) then
       toldHidden = true
@@ -4774,10 +4534,12 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
   elseif event == "CHAT_MSG_SYSTEM" then
     local who, roll, lo, hi = ParseRoll(a1 or "")
     if who then
+      G.Witness.Roll(who, roll, lo, hi)
       if G.Deathroll then G.Deathroll.OnRoll(who, roll, lo, hi) end
       Game.OnRoll(who, roll, lo, hi)
     end
   elseif CHAT[event] then
+    G.Witness.Chat(a1, a2)
     if not (G.Deathroll and G.Deathroll.OnChat(a1, a2)) then Game.OnChat(a1, a2) end
   elseif event == "CHAT_MSG_ADDON" then
     if a1 == PREFIX then Game.OnComm(a2 or "", (select(2, ...))) end

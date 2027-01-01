@@ -31,7 +31,7 @@ R.asked = nil
 local n0 = #X.addon()
 G.UI:Show()
 runTimers(1)
-check(heard("HI") == "HI" and heard("SYNC") == "SYNC" and #X.addon() > n0, "opened: it asks the group what is going on")
+check(heard("HI") == "HI" and heard("SYNC") == "SYNC\t60" and #X.addon() > n0, "opened: it asks the group what is going on")
 R.f:SetSize(720, 504)
 
 -- PICKING: the key on the table, the gold, somebody
