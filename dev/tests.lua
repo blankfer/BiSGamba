@@ -457,8 +457,8 @@ assert(#TOC >= 2, "the TOC lists files")
 -- DeckApp.lua (22 Nov 2026): the phone's app, after the table, before the API
 -- Studio.lua (12 Dec 2026): BiS Studio's shot list, after every window it stages, before the API that hands it out
 -- Room.lua (31 Dec 2026): the round table, in front of the window from before
-assert(TOC[#TOC - 8] == "BiSGamba.lua" and TOC[#TOC - 7] == "Witness.lua" and TOC[#TOC - 6] == "Deathroll.lua" and TOC[#TOC - 5] == "Table.lua" and TOC[#TOC - 4] == "Room.lua" and TOC[#TOC - 3] == "Duel.lua"
-  and TOC[#TOC - 2] == "DeckApp.lua" and TOC[#TOC - 1] == "Studio.lua" and TOC[#TOC] == "API.lua",
+assert(TOC[#TOC - 9] == "BiSGamba.lua" and TOC[#TOC - 8] == "Witness.lua" and TOC[#TOC - 7] == "Deathroll.lua" and TOC[#TOC - 6] == "Table.lua" and TOC[#TOC - 5] == "Room.lua" and TOC[#TOC - 4] == "Duel.lua"
+  and TOC[#TOC - 3] == "Setup.lua" and TOC[#TOC - 2] == "DeckApp.lua" and TOC[#TOC - 1] == "Studio.lua" and TOC[#TOC] == "API.lua",
   "BiSGamba.lua, then Deathroll.lua, Table.lua, DeckApp.lua and Studio.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
 for _, f in ipairs(TOC) do
   local fn = assert(loadfile(f), "TOC lists a file that does not exist: " .. f)
@@ -3840,6 +3840,9 @@ assert(loadfile("dev/room_tests.lua"))({ G = G, check = check, said = said, fire
 -- THE LEADERBOARD NO ONE PERSON CAN TAINT (Witness.lua)
 assert(loadfile("dev/witness_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, runTimers = runTimers, addon = function() return addon end,
   group = group, guildies = guildies, chat = chat, popup = function(v) if v ~= nil then popup = v or nil end return popup end, accept = acceptPopup })
+
+-- THE OPTIONS PAGE (Setup.lua)
+assert(loadfile("dev/setup_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, runTimers = runTimers })
 
 -- THE DEATHROLL, FACE TO FACE (Duel.lua)
 assert(loadfile("dev/duel_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, strip = strip, runTimers = runTimers, addon = function() return addon end,

@@ -366,7 +366,7 @@ end
 
 local function words(parent, size, name, how) return T.Glass.Text(parent, size, name or "ink", { how = how, night = true }) end
 
-R.PaintKey = paintKey
+R.PaintKey, R.mid = paintKey, mid
 
 --- Opened: ask the group what is going on (a round, a deathroll) and for rounds we were not there for. Once in ten seconds.
 function R.Hello()
@@ -587,7 +587,7 @@ function R.Switch(parent, s)
   b:SetScript("OnClick", function(self) s.set(not s.get()) self:Paint() end)
   b:SetScript("OnEnter", function(self)
     GL.Wear(self.edge, "ground", "ink", 1, true)
-    GameTooltip:SetOwner(self, "ANCHOR_TOP") GameTooltip:AddLine(s.word) GameTooltip:AddLine(s.tip, 0.7, 0.7, 0.7, true) GameTooltip:Show()   -- art
+    GameTooltip:SetOwner(self, "ANCHOR_TOP") GameTooltip:AddLine(s.name or s.word) GameTooltip:AddLine(s.tip, 0.7, 0.7, 0.7, true) GameTooltip:Show()   -- art
   end)
   b:SetScript("OnLeave", function(self) GL.Wear(self.edge, "ground", "line2", 1, true) GameTooltip:Hide() end)
   return b
@@ -677,6 +677,7 @@ function R.PaintHead()
   local more = R.More()
   for i, b in ipairs(R.more) do if more[i] then setKey(b, more[i]) else b:Hide() end end
   -- a page where something goes on without you looking at it has a gold word
+  R.opt:Kind(R.tab == "OPTIONS" and "card" or "quiet")
   local calls = { TABLE = Game.Active(), DEATHROLL = G.Duel.Live() }
   for name, b in pairs(R.tabs) do
     b:Kind(name == R.tab and "card" or "quiet")
@@ -706,6 +707,7 @@ function R.Paint()
   local people = R.People()
   local w, h = R.room:GetWidth() or 0, R.room:GetHeight() or 0
   if w < 50 then w, h = R.W - 2, R.H - T.Glass.HEAD - R.FOOT end
+  G.Setup.Paint()
   if R.tab == "DEATHROLL" then                             -- face to face (Duel.lua): it lies over all the rest
     R.list:Hide() R.bets:Hide()
     if R.sc and not R.sc.off then R.sc.off = true T.Scene.Guard(R.sc) end
@@ -717,7 +719,7 @@ function R.Paint()
   end
   G.Duel.Hide()
   local asking = R.tab == "TABLE" and not Game.Active() and (R.picking or Game.state == "IDLE")
-  if R.tab == "TABLE" then R.list:Hide() else R.list:Show() R.PaintList() end
+  if R.tab == "TABLE" or R.tab == "OPTIONS" then R.list:Hide() else R.list:Show() R.PaintList() end
   if asking then R.PaintBets() R.bets:Show() else R.bets:Hide() end
   if asking and Game.state == "DONE" then people = {} end  -- the last round leaves the table when the next is asked about
   local cards = R.Cards(#people)

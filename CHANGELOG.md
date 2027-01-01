@@ -20,6 +20,7 @@
 - **Three short lines a round in chat.** The game opening, "roll now", and who owes whom how much. Every 1, every tie and whoever never rolled stay in chat too, because the chat is the record. A wrong roll and a 1 that came too late are only on the host's own window now.
 - **Last call.** One button tells the chat there are ten seconds left to type 1, counts down, and then the rolls start by themselves. How long is in the options.
 - **The host can call whoever has not rolled:** one button names them in one line, then rests ten seconds. Beside it, a button to end the round. The automatic reminder is off unless you set it.
+- **The options are a page of the window now,** in plain words, with what each one does under it.
 - **Two switches at the bottom:** open when a game starts, and sound.
 - **Small:** one line for raid nights, with the same gold button, and for the host the last call or the call for the missing beside it. `/bisgamba small`, or **Small** at the top of the table.
 - **The window from before is still there:** options, display, "the window from before", or `/bisgamba classic`.

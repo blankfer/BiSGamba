@@ -30,6 +30,7 @@ Deathroll.lua
 Table.lua
 Room.lua
 Duel.lua
+Setup.lua
 DeckApp.lua
 Studio.lua
 API.lua

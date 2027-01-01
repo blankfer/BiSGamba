@@ -3866,7 +3866,15 @@ function Own.voice(i)
   db.voice = l[i]
   if Sound then Sound.voice = {}; if db.voice ~= "off" then Sound.Play("open") end end
 end
-G.VoiceList = VoiceList
+G.VoiceList, G.VoiceShort = VoiceList, VoiceShort
+
+--- Every cue once, a second apart.
+function G.TestSounds()
+  Sound.quiet = false; Sound.warned = false
+  for i, name in ipairs({ "open", "call", "tick", "tick3", "go", "you", "tie", "redo", "win", "lose", "paid" }) do
+    After((i - 1) * 1.0, function() Sound.Play(name) end)
+  end
+end
 
 -- The option list: sections top to bottom, each a { title, rows }. Made once,
 -- after login (UI:Sections), so it reflects whether FojjiCore / LibBiSComm are here.
@@ -3898,14 +3906,7 @@ function UI:OptionSections()
       show = function() return VoiceShort(db.voice) end }
   end
   sound[#sound + 1] = { kind = "button", label = "test the cues", button = "test",
-    action = function()
-      if Sound then
-        Sound.quiet = false; Sound.warned = false
-        for i, name in ipairs({ "open", "call", "tick", "tick3", "go", "you", "tie", "redo", "win", "lose", "paid" }) do
-          After((i - 1) * 1.0, function() Sound.Play(name) end)
-        end
-      end
-    end }
+    action = function() G.TestSounds() end }
 
   return {
     { title = "gamba", rows = gamba },
