@@ -2,6 +2,7 @@
 local X = ...
 local G, check, said, fire, strip, Frame = X.G, X.check, X.said, X.fire, X.strip, X.Frame
 local R, Game = G.Room, G.Game
+local from, runTimers = X.from, X.runTimers
 
 -- A MODELSCENE AS FOREVER HAS IT: the lens half of what was asked, its pitch turned the other way, its own units (half ours)
 local actors, TALL = {}, {}
@@ -259,6 +260,49 @@ X.from("Dps2", "OPEN", "100")
 check(R.bar.go.said == "Join", "with the same gold key")
 R.bar.max.scripts.OnClick()
 check(R.f:IsShown() and not R.bar:IsShown(), "and back to the table")
+-- THE SWITCHES AT THE BOTTOM
+do
+  local d, sw = BiSGambaDB, R.switches
+  local auto, never, snd = d.autoOpen, d.neverOpen, d.sound
+  local function press(i) sw[i].scripts.OnClick(sw[i]) end
+  d.autoOpen, d.neverOpen = true, true R.Paint()
+  check(not sw[1].on, "nothing may open: the first switch is off")
+  press(1)
+  check(sw[1].on and d.autoOpen and not d.neverOpen, "on: a game opens the window")
+  press(1)
+  check(not sw[1].on and d.autoOpen == false, "off: it does not")
+  R.Hide() from("Dps2", "OPEN", "100", "-")
+  check(not R.Shown(), "and a game really leaves it shut")
+  SlashCmdList.BISGAMBA("reset") R.Hide()
+  d.autoOpen = true
+  G.UI:Show()
+  R.less.scripts.OnClick(R.less)
+  R.Hide() from("Dps2", "OPEN", "100", "-")
+  check(R.bar:IsShown() and not R.f:IsShown(), "small once: the next game opens the one line too")
+  SlashCmdList.BISGAMBA("reset")
+  R.bar.max.scripts.OnClick()
+  press(2) local one = d.sound press(2)
+  check(one ~= d.sound, "sound: on and off")
+  -- the host runs a whole round from the one line
+  SlashCmdList.BISGAMBA("start 100") fire("CHAT_MSG_RAID", "1", "Dps2")
+  R.Small(true)
+  check(R.bar.more:IsShown() and R.bar.more.said == "Last call" and R.bar.go.said == "Call the rolls", "the host's last call is on the one line too")
+  R.bar.more.scripts.OnClick(R.bar.more)
+  check(saidLast() == "RAID: Last call: type 1 to join, rolls in 10 seconds" and R.bar.more.said == "Last call 10" and not R.bar.more.fn, "it counts on its key: " .. tostring(R.bar.more.said))
+  _G.__now = GetTime() + 4 R.Paint()
+  check(R.bar.more.said == "Last call 6" and R.bar.text.text_ == "2 in, rolls in 6", "six left: " .. R.bar.text.text_)
+  _G.__now = GetTime() + 6.1 runTimers()
+  check(Game.state == "ROLL" and R.bar.more.said == "Call the 2 missing", "then the rolls, and the key calls the missing: " .. tostring(R.bar.more.said))
+  SlashCmdList.BISGAMBA("reset")
+  -- alone at the table
+  SlashCmdList.BISGAMBA("start 100") Game.LastCall()
+  _G.__now = GetTime() + 10.1 runTimers()
+  check(Game.state == "JOIN" and not Game.Countdown() and R.bar.more.fn, "nobody came: the table stays open, and it can be called again")
+  SlashCmdList.BISGAMBA("reset")
+  R.Small(false)
+  tick(2)
+  d.autoOpen, d.neverOpen, d.sound = auto, never, snd
+end
 SlashCmdList.BISGAMBA("classic")
 check(G.UI.frame:IsShown() and not R.f:IsShown(), "the window from before, one word away")
 SlashCmdList.BISGAMBA("classic")

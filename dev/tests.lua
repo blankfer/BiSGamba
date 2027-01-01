@@ -1183,7 +1183,7 @@ fire("CHAT_MSG_RAID", "1", "Dps2")
 -- last call
 local beforeCall = #said
 G.UI.callBtn.scripts.OnClick()
-check(#said == beforeCall, "the last call is not a line in the raid's chat: " .. said[#said])
+check(#said == beforeCall + 1 and said[#said] == "RAID: Last call: type 1 to join, rolls in 10 seconds", "the last call is one line in the chat, for who has no addon: " .. said[#said])
 check(G.Game.Countdown() ~= nil and G.Game.state == "JOIN", "counting down, table still open")
 runTimers(1)                       -- drain the comm queue, leave the countdown ticking
 check(sent("CALL\t10"), "clients told about the countdown")

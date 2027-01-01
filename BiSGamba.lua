@@ -1084,11 +1084,12 @@ function Game.Countdown()
   -- ended mid-countdown - the end time was never cleared)
   if not Game.countdownEnd or Game.state ~= "JOIN" then return nil end
   local left = Game.countdownEnd - GetTime()
-  if left < 0 then left = 0 end
-  return left
+  if left < -2 then return nil end                     -- run out and no rolls came: no "rolls in 0" left standing
+  return math.max(0, left)
 end
 
---- Ten seconds' warning for everyone with the addon, and the host's own portrait counts it down.
+--- Ten seconds to get in, then the rolls start by themselves. ONE LINE IN THE CHAT (Arn, 1 Jan 2027: "need the last call
+--- button to give people like 10 seconds before rolls go out to enter the game"): who has no addon hears it only there.
 function Game.LastCall(secs)
   if Game.state ~= "JOIN" or not Game.IsHost() then return end
   if Game.Countdown() then Warn("the countdown is already running") return end
@@ -1096,6 +1097,7 @@ function Game.LastCall(secs)
   secs = math.max(3, math.min(60, math.floor(secs)))
   Game.countdownEnd = GetTime() + secs
   Comm.Send("CALL", secs)
+  Say(("Last call: type 1 to join, rolls in %d seconds"):format(secs))
   Sound.Play("call")
   UI:Refresh()
   local mine = Game.countdownEnd
@@ -1107,8 +1109,8 @@ end
 function Game.StartRolls()
   if Game.state ~= "JOIN" or not Game.IsHost() then return end
   local n = #Game.order
-  if n < 2 and not db.autoJoin then Warn("need at least two people at the table") return end
-  Game.countdownEnd = nil
+  Game.countdownEnd = nil                                -- (alone at the table: it stays open, and the last call can be made again)
+  if n < 2 and not db.autoJoin then Warn("need at least two people at the table") UI:Refresh() return end
   Game.state = "ROLL"
   latecomers = {}
   Comm.Send("GO")

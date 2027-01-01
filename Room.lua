@@ -31,7 +31,8 @@ local R = { dice = {}, names = {}, coins = {}, cards = {}, spots = {}, emotes = 
 G.Room = R
 
 R.W, R.H = 720, 504                     -- 1.43:1
-R.FOOT = 52
+R.STRIP = 24                              -- the switches, under the keys
+R.FOOT = 52 + R.STRIP
 R.CARDS_OVER = 20
 R.ART = "Interface\\AddOns\\BiSGamba\\Art\\"
 R.PITCH, R.FOV = 0.6, 0.35              -- looking down about 35 degrees, through a long lens: nobody at the back is small
@@ -144,17 +145,18 @@ end
 function R.More()
   if R.tab == "DEATHROLL" then return G.Duel.More() end
   local s, out = Game.state, {}
-  local function add(word, tip, fn, off) out[#out + 1] = { word = word, tip = tip, fn = fn, off = off } end
+  local function add(word, tip, fn, off, small) out[#out + 1] = { word = word, tip = tip, fn = fn, off = off, small = small } end   -- small: on the one line too
   if s == "JOIN" then
     if Game.Seated() then add("Sit out", "Types -1 in the chat: out of this round", function() Game.JoinMe() end)
     elseif Game.IsHost() then add("Join", "Types 1 in the chat: you are in", function() Game.JoinMe() end) end
     if Game.IsHost() then
-      add("Last call", "Ten seconds, then the rolls start by themselves", function() Game.LastCall() end, Game.Countdown() ~= nil)
+      local left, secs = Game.Countdown(), db().lastCall or 10
+      add(left and ("Last call " .. math.ceil(left)) or "Last call", ("Tells the chat: %d seconds to type 1. Then the rolls start by themselves"):format(secs), function() Game.LastCall() end, left ~= nil, true)
       add("Call it off", "Nobody rolls, nobody owes anything", function() Game.End() end)
     end
   elseif (s == "ROLL" or s == "TIE") and Game.IsHost() then
     local n, rest = Game.Callable(), Game.CallRest()
-    if n then add(rest and "Called" or ("Call the " .. n .. " missing"), "Names everybody who has not rolled, once, in the chat", function() Game.CallMissing() end, rest ~= nil) end
+    if n then add(rest and "Called" or ("Call the " .. n .. " missing"), "Names everybody who has not rolled, once, in the chat", function() Game.CallMissing() end, rest ~= nil, true) end
     add("End it", "Whoever has not rolled loses, and the chat says so", function() Game.End() end)
   elseif R.picking then
     add("Back", "No new table", function() R.picking = nil R.Paint() end)
@@ -386,7 +388,7 @@ function R.Build()
   tinsert(UISpecialFrames, "BiSGambaRoom")
   R.opt = GL.Key(f.head, { w = 64, h = 24, kind = "quiet", word = "Options", night = true, fn = function() UI:ToggleConfig() end })
   R.opt:SetPoint("RIGHT", f.x, "LEFT", -6, 0)
-  R.less = GL.Key(f.head, { w = 54, h = 24, kind = "quiet", word = "Small", night = true, tip = { "Only one line", "For a raid: what is going on and the gold key. Press it again for the table." }, fn = function() R.Small(true) end })
+  R.less = GL.Key(f.head, { w = 54, h = 24, kind = "quiet", word = "Small", night = true, tip = { "Only one line", "For a raid: what is going on and the gold key. It stays small until you press the square on it." }, fn = function() R.Small(true) end })
   R.less:SetPoint("RIGHT", R.opt, "LEFT", -2, 0)
   R.status = words(f.head, 13, "dim", "RIGHT")
   R.status:SetPoint("RIGHT", R.less, "LEFT", -10, 0)
@@ -426,9 +428,9 @@ function R.Build()
   -- the foot: the four pages left, the gold key right, what else can be done between them
   local foot = CreateFrame("Frame", nil, f.body)
   R.foot = foot
-  foot:SetPoint("BOTTOMLEFT", f.body, "BOTTOMLEFT", 0, 0)
-  foot:SetPoint("BOTTOMRIGHT", f.body, "BOTTOMRIGHT", 0, 0)
-  foot:SetHeight(R.FOOT)
+  foot:SetPoint("BOTTOMLEFT", f.body, "BOTTOMLEFT", 0, R.STRIP)
+  foot:SetPoint("BOTTOMRIGHT", f.body, "BOTTOMRIGHT", 0, R.STRIP)
+  foot:SetHeight(R.FOOT - R.STRIP)
   R.tabs = {}
   local x = 8
   for _, name in ipairs({ "TABLE", "DEATHROLL", "DEBTS", "BOARD" }) do
@@ -445,6 +447,21 @@ function R.Build()
     local b = GL.Key(foot, { w = 60, h = 32, size = 12, word = "", fit = true, night = true, fn = function(self) if self.fn then self.fn() end end })
     b:SetPoint("RIGHT", i == 1 and R.go or R.more[i - 1], "LEFT", -6, 0)
     R.more[i] = b
+  end
+
+  -- the switches, in sight for who does not want it in the way (Arn, 1 Jan 2027: "the options at the bottom for people
+  -- that dont want the window to auto open"). Small is not one of them: the key at the top is remembered by itself
+  local strip = CreateFrame("Frame", nil, f.body)
+  strip:SetPoint("BOTTOMLEFT", f.body, "BOTTOMLEFT", 0, 0)
+  strip:SetPoint("BOTTOMRIGHT", f.body, "BOTTOMRIGHT", 0, 0)
+  strip:SetHeight(R.STRIP)
+  R.switches = {}
+  local sx = 12
+  for i, s in ipairs(R.SWITCHES) do
+    local b = R.Switch(strip, s)
+    b:SetPoint("TOPLEFT", strip, "TOPLEFT", sx, 2)
+    sx = sx + b:GetWidth() + 10
+    R.switches[i] = b
   end
 
   -- how much is this round?
@@ -531,14 +548,59 @@ function R.Build()
   return f
 end
 
---- The one-line window for raids: what is going on, and the gold key.
+R.SWITCHES = {
+  { word = "Open when a game starts", tip = "Somebody opens a table and this window comes up by itself. Off: it stays shut until you open it",
+    get = function() return db().autoOpen ~= false and not db().neverOpen end,
+    set = function(on) if on then G.Own.neveropen(false) end G.Own.popup(on) end },
+  { word = "Sound", tip = "The bell, the coins and your turn to roll",
+    get = function() return db().sound == true end, set = function(on) G.Own.sound(on) R.Paint() end },
+}
+--- A box with a tick, and its word; the whole of it takes the click.
+function R.Switch(parent, s)
+  local GL = T.Glass
+  local b = CreateFrame("Button", nil, parent)
+  local box = CreateFrame("Frame", nil, b)
+  box:SetSize(14, 14)
+  box:SetPoint("LEFT", b, "LEFT", 2, 0)
+  b.edge = GL.Wear(GL.Rounded(box, "BACKGROUND", 3, 0, 0), "ground", "line2", 1, true)
+  b.ground = GL.Rounded(box, "BACKGROUND", 2, 1, 1)
+  b.word = words(b, 12, "dim", "LEFT")
+  b.word:SetPoint("LEFT", b, "LEFT", 22, 0)
+  b.word:SetText(s.word)
+  b:SetSize(28 + math.ceil(b.word:GetStringWidth() or 0), 22)
+  b.ticks = {}
+  for i, p in ipairs({ { -4, 0, -1, -3 }, { -1, -3, 4, 4 } }) do
+    local l = box:CreateLine(nil, "OVERLAY")
+    l:SetTexture(GL.WHITE) l:SetThickness(2)
+    GL.Wear(l, "tint", "ground", nil, true)
+    l:SetStartPoint("CENTER", box, p[1], p[2]) l:SetEndPoint("CENTER", box, p[3], p[4])
+    b.ticks[i] = l
+  end
+  function b:Paint()
+    local on = s.get() and true or false
+    if self.on == on then return end
+    self.on = on
+    GL.Wear(self.ground, "ground", on and "gold" or "ground", 1, true)
+    GL.Wear(self.word, "ink", on and "ink" or "dim", nil, true)
+    for _, l in ipairs(self.ticks) do if on then l:Show() else l:Hide() end end
+  end
+  b:SetScript("OnClick", function(self) s.set(not s.get()) self:Paint() end)
+  b:SetScript("OnEnter", function(self)
+    GL.Wear(self.edge, "ground", "ink", 1, true)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP") GameTooltip:AddLine(s.word) GameTooltip:AddLine(s.tip, 0.7, 0.7, 0.7, true) GameTooltip:Show()   -- art
+  end)
+  b:SetScript("OnLeave", function(self) GL.Wear(self.edge, "ground", "line2", 1, true) GameTooltip:Hide() end)
+  return b
+end
+
+--- The one-line window for raids: what is going on, the gold key, and the one thing a host may need beside it.
 function R.BuildBar()
   if R.bar then return R.bar end
   local GL = T.Glass
   local b = CreateFrame("Frame", "BiSGambaBar", UIParent)
   R.bar = b
   b:Hide()
-  b:SetSize(400, 44)
+  b:SetSize(470, 44)
   b:SetFrameStrata("MEDIUM")
   b:SetClampedToScreen(true) b:SetMovable(true) b:EnableMouse(true)
   b:RegisterForDrag("LeftButton")
@@ -565,7 +627,8 @@ function R.BuildBar()
   b.go:SetPoint("RIGHT", b.max, "LEFT", -6, 0)
   b.text = words(b, 13, "ink", "LEFT")
   b.text:SetPoint("LEFT", b, "LEFT", 14, 0)
-  b.text:SetPoint("RIGHT", b.go, "LEFT", -8, 0)
+  b.more = GL.Key(b, { w = 60, h = 28, size = 12, word = "", fit = true, night = true, fn = function(self) if self.fn then self.fn() end end })
+  b.more:SetPoint("RIGHT", b.go, "LEFT", -6, 0)
   return b
 end
 
@@ -601,8 +664,13 @@ function R.PaintHead()
     R.bar.text:SetText(text)
     T.Glass.Wear(R.bar.text, "ink", colour or "ink", nil, true)
     setKey(R.bar.go, gold, true)
+    local one
+    for _, k in ipairs(R.More()) do if k.small then one = one or k end end
+    if one then setKey(R.bar.more, one) else R.bar.more:Hide() end
+    R.bar.text:SetPoint("RIGHT", one and R.bar.more or R.bar.go, "LEFT", -8, 0)
   end
   if not (R.f and R.f:IsShown()) then return end
+  for _, b in ipairs(R.switches) do b:Paint() end
   R.status:SetText(text)
   T.Glass.Wear(R.status, "ink", colour or "dim", nil, true)
   setKey(R.go, gold, true)
