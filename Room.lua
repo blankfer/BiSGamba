@@ -121,6 +121,7 @@ function R.Next()
     local d = who and R.Debt(mine, who)
     if d then return "Put " .. K.Gold(d.amount) .. " in", true, function() G.Trade.Pay() end end
   end
+  if R.tab == "DEATHROLL" then return G.Duel.Next() end
   if s == "JOIN" then
     if Game.IsHost() then
       return "Call the rolls", #Game.order >= 2, function() Game.StartRolls() end
@@ -141,6 +142,7 @@ end
 
 --- What else can be done now, left of the gold key: { word, tip, fn, off }.
 function R.More()
+  if R.tab == "DEATHROLL" then return G.Duel.More() end
   local s, out = Game.state, {}
   local function add(word, tip, fn, off) out[#out + 1] = { word = word, tip = tip, fn = fn, off = off } end
   if s == "JOIN" then
@@ -165,6 +167,7 @@ end
 --- The line at the top: what is going on, in one short sentence.
 function R.Status()
   if R.aside and now() < R.aside.till then return R.aside.text, R.aside.colour end
+  if R.tab == "DEATHROLL" then return G.Duel.Status() end
   local s, n = Game.state, #Game.order
   if s == "JOIN" then
     local left = Game.Countdown()
@@ -361,6 +364,16 @@ end
 
 local function words(parent, size, name, how) return T.Glass.Text(parent, size, name or "ink", { how = how, night = true }) end
 
+R.PaintKey = paintKey
+
+--- Opened: ask the group what is going on (a round, a deathroll) and for rounds we were not there for. Once in ten seconds.
+function R.Hello()
+  if R.lent or G.Studio and G.Studio.lent or (R.asked and now() - R.asked < 10) then return end
+  R.asked = now()
+  G.Comm.Send("HI")
+  Game.Sync()
+end
+
 function R.Build()
   if R.f then return R.f end
   local GL = T.Glass
@@ -409,16 +422,19 @@ function R.Build()
   R.sub = words(over, 15, "ink", "CENTER")
   for _, s in ipairs({ R.big, R.sub }) do if s.SetShadowOffset then s:SetShadowOffset(1, -1) s:SetShadowColor(0, 0, 0, 0.9) end end
 
-  -- the foot: the three pages left, the gold key right, what else can be done between them
+  -- the foot: the four pages left, the gold key right, what else can be done between them
   local foot = CreateFrame("Frame", nil, f.body)
   R.foot = foot
   foot:SetPoint("BOTTOMLEFT", f.body, "BOTTOMLEFT", 0, 0)
   foot:SetPoint("BOTTOMRIGHT", f.body, "BOTTOMRIGHT", 0, 0)
   foot:SetHeight(R.FOOT)
   R.tabs = {}
-  for i, name in ipairs({ "TABLE", "DEBTS", "BOARD" }) do
-    local b = GL.Key(foot, { w = 62, h = 34, size = 12, kind = "quiet", word = name, night = true, fn = function() R.tab = name R.scroll = 0 R.Paint() end })
-    b:SetPoint("LEFT", foot, "LEFT", 8 + (i - 1) * 64, 0)
+  local x = 8
+  for _, name in ipairs({ "TABLE", "DEATHROLL", "DEBTS", "BOARD" }) do
+    local wide = name == "DEATHROLL" and 88 or 58
+    local b = GL.Key(foot, { w = wide, h = 34, size = 12, kind = "quiet", word = name, night = true, fn = function() R.tab = name R.scroll = 0 R.Paint() end })
+    b:SetPoint("LEFT", foot, "LEFT", x, 0)
+    x = x + wide + 2
     R.tabs[name] = b
   end
   R.go = GL.Key(foot, { w = 148, h = 38, size = 15, word = "", fit = true, night = true, fn = function(self) if self.fn then self.fn() end end })
@@ -481,7 +497,7 @@ function R.Build()
   for i, k in ipairs({
     { "Hi-Lo", "The highest roll wins, the lowest pays", function() db().lohi = nil R.Paint() end },
     { "Lo-Hi", "The lowest roll wins, the highest pays", function() db().lohi = true R.Paint() end },
-    { "Deathroll", "One on one: you and one other person roll down from a number. Whoever rolls 1 pays", function() if G.Deathroll then G.Deathroll.Toggle() end end },
+    { "Deathroll", "One on one: you and one other person roll down from a number. Whoever rolls 1 pays", function() R.picking = nil R.tab = "DEATHROLL" R.Paint() end },
   }) do
     local b = GL.Key(bets, { w = 112, h = 34, size = 13, word = k[1], tip = { k[1], k[2] }, night = true, fn = k[3] })
     b:SetPoint("CENTER", bets, "CENTER", (i - 2) * 120, -40)
@@ -589,7 +605,12 @@ function R.PaintHead()
   setKey(R.go, gold, true)
   local more = R.More()
   for i, b in ipairs(R.more) do if more[i] then setKey(b, more[i]) else b:Hide() end end
-  for name, b in pairs(R.tabs) do b:Kind(name == R.tab and "card" or "quiet") end
+  -- a page where something goes on without you looking at it has a gold word
+  local calls = { TABLE = Game.Active(), DEATHROLL = G.Duel.Live() }
+  for name, b in pairs(R.tabs) do
+    b:Kind(name == R.tab and "card" or "quiet")
+    if calls[name] and name ~= R.tab then T.Glass.Wear(b.word, "ink", "gold", nil, true) end
+  end
 end
 
 local function put(t, x, y, w, h)
@@ -603,13 +624,27 @@ function R.Paint()
   local can = Game.CanRoll()                             -- your turn: the one cue that matters, heard once
   if can and not R.could then G.Sound.Play("you") end
   R.could = can
-  if Game.Active() then R.picking = nil end
+  if Game.Active() then
+    R.picking = nil
+    if not R.active and R.tab == "DEATHROLL" and not G.Duel.Live() then R.tab = "TABLE" end    -- a new round, and nobody duels
+  end
+  R.active = Game.Active()
   R.PaintHead()
   if Game.Countdown() or R.aside then R.Wake() end
   if not (R.f and R.f:IsShown()) then return end
   local people = R.People()
   local w, h = R.room:GetWidth() or 0, R.room:GetHeight() or 0
   if w < 50 then w, h = R.W - 2, R.H - T.Glass.HEAD - R.FOOT end
+  if R.tab == "DEATHROLL" then                             -- face to face (Duel.lua): it lies over all the rest
+    R.list:Hide() R.bets:Hide()
+    if R.sc and not R.sc.off then R.sc.off = true T.Scene.Guard(R.sc) end
+    R.known = nil
+    R.who = R.Roster()
+    G.Duel.Paint(w, h)
+    R.who = nil
+    return
+  end
+  G.Duel.Hide()
   local asking = R.tab == "TABLE" and not Game.Active() and (R.picking or Game.state == "IDLE")
   if R.tab == "TABLE" then R.list:Hide() else R.list:Show() R.PaintList() end
   if asking then R.PaintBets() R.bets:Show() else R.bets:Hide() end
@@ -1144,7 +1179,7 @@ function R.Show()
   local f = R.Frame()
   if db().combat ~= false and InCombatLockdown and InCombatLockdown() then R.pending = true return end
   if UI.frame then UI.frame:Hide() end
-  if not f:IsShown() then R.known = nil end
+  if not f:IsShown() then R.known = nil R.Hello() end
   f:Show()
   R.Paint()
 end

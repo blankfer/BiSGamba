@@ -28,6 +28,7 @@ BiSGamba.lua
 Deathroll.lua
 Table.lua
 Room.lua
+Duel.lua
 DeckApp.lua
 Studio.lua
 API.lua

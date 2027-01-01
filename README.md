@@ -23,10 +23,21 @@ World of Warcraft: Forever.
    among the tied; if *everyone* rolls the same number the whole table rerolls.
 6. The winner cheers, the loser cries. The gold slides to the winner once it is paid.
 
+## A deathroll
+
+**DEATHROLL** at the foot of the window, or `/bisgamba dr <name>`: pick somebody and the
+gold. In a group it goes up in chat as *"Deathroll 500g, Brakka: type 1 to accept"*, so
+they need no addon. The challenger rolls first; every roll is out of the last one and
+whoever rolls a 1 pays. One line at the end says who owes whom. If they leave a roll
+lying for a minute you can call it off. A guildmate outside your group needs the addon.
+
+Anybody in the group with the window open can watch. It turns to the deathroll by itself
+when no round is going on; during a round the word at the foot turns gold.
+
 ## The window
 
-One gold button is always your next step. **TABLE**, **DEBTS** and **BOARD** are the
-tabs. Up to twenty people stand around the table; more than twenty turn into cards.
+One gold button is always your next step. **TABLE**, **DEATHROLL**, **DEBTS** and
+**BOARD** are the tabs. Up to twenty people stand around the table; more than twenty turn into cards.
 **Small** is one line for raid nights. The window hides itself when you enter combat
 and comes back when you leave (`/bisgamba combat`).
 

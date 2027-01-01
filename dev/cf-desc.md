@@ -34,7 +34,9 @@ One gold button is always your next step: join, roll, pay. Three short lines a r
 
 ## Deathroll
 
-One on one, as a duel. You on the left, your opponent on the right, the rolls down the middle. Pick them from your party or raid, or type a guildmate's whole name, and type the gold: 500g starts at `/roll 500`. They accept or decline. Every roll is out of the last one, and whoever rolls a 1 pays. Tick **for fun** to roll without betting. Pick **One on one** when you open a table, or `/bisgamba dr <name>`.
+One on one, face to face. You on the left, your opponent on the right, the number to roll big between you. Whoever has to roll is lit. Pick them from your party or raid, or type a guildmate's whole name, and pick the gold: 500g starts at `/roll 500`. Every roll is out of the last one, and whoever rolls a 1 pays. Press **For fun** to roll without betting.
+
+In a group they accept by typing **1**, so they don't need the addon, and one line at the end says who owes whom. Anybody in the group with the Gamba window open can watch. Press **DEATHROLL** at the bottom of the window, or `/bisgamba dr <name>`.
 
 ## Who owes who
 

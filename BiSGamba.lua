@@ -1002,6 +1002,7 @@ end
 --- `kind`: "lohi" = the lowest roll wins; anything else is Hi-Lo.
 function Game.Open(max, kind)
   if Game.Remote() then Warn(Game.host .. " is running the table") return end
+  if G.Deathroll and G.Deathroll.Waiting() then Warn("a deathroll is waiting for its 1 in chat, a moment") return end
   max = tonumber(max) or tonumber(db.wager) or 100
   max = math.max(2, math.min(MAX_ROLL, math.floor(max)))
   db.wager = max
@@ -1460,6 +1461,7 @@ function Game.OnChat(text, sender)
   text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
   local joining = text == "1" or text == "+1" or text:lower() == "in"
   local leaving = text == "-1" or text:lower() == "out"
+  if (joining or leaving) and G.Deathroll and G.Deathroll.Claims(name) then return end     -- their answer to a deathroll
   if Game.state == "JOIN" then
     if joining then Game.Add(name) elseif leaving then Game.Remove(name) end
   elseif (Game.state == "ROLL" or Game.state == "TIE") and (joining or leaving) then
@@ -1786,6 +1788,7 @@ function Game.OnComm(msg, sender)
   end
   if op == "HI" then
     if Game.IsHost() then Game.Replay(sender) end
+    if G.Deathroll then G.Deathroll.Replay(sender) end
     return
   end
   if op == "WIPE" then
@@ -2431,7 +2434,7 @@ G.Kit = {
   SmallButton = SmallButton, SetHot = SetHot, SetOff = SetOff, Gold = Gold, MyName = MyName,
   Bare = Bare, Whole = Whole, Canon = Canon, InGroup = InGroup, Now = Now, After = After, Print = Print, Warn = Warn,
   Plain = Plain, Known = Known,   -- a string / any answer, or nil when the client made it a secret
-  DB = function() return db end,
+  DB = function() return db end, Channel = Channel, Say = Say,
   -- the 3D duel (17 Oct 2026): who is who in the group, and the table's own reactions
   UnitFor = UnitFor, GroupUnits = GroupUnits, ANIM = ANIM, WISP = WISP,
   TradePartner = TradePartner, ClassRGB = function(c) return T.classRGB(c or "") end,
@@ -4775,7 +4778,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
       Game.OnRoll(who, roll, lo, hi)
     end
   elseif CHAT[event] then
-    Game.OnChat(a1, a2)
+    if not (G.Deathroll and G.Deathroll.OnChat(a1, a2)) then Game.OnChat(a1, a2) end
   elseif event == "CHAT_MSG_ADDON" then
     if a1 == PREFIX then Game.OnComm(a2 or "", (select(2, ...))) end
   elseif event == "PLAYER_LOGOUT" then

@@ -24,7 +24,17 @@
     DRASK  id start wager      a challenge
     DRYES  id / DRNO id why    the answer
     DRROLL id roll max         a roll, from the one who rolled it
-    DRBYE  id                  a challenge taken back before it was answered
+    DRBYE  id                  taken back before it was answered, or called off because the other side stopped rolling
+
+  IN A GROUP THE CHAT IS THE GAME AND THE RECORD (31 Dec 2026, as at the table): the challenge stands there, "type 1 to
+  accept" works without the addon and the Accept key types the 1, the rolls are everybody's to see, and the end says who
+  owes whom. Only the challenger's Gamba writes: two lines a game.
+
+  ANYBODY MAY WATCH (Arn, 31 Dec 2026: "if people have the window open they can spectate"): the challenger's Gamba tells the
+  group where the game stands, whole, at every step, so somebody who opens the window half way sees all of it:
+    DRLIVE id foe start wager state rolls     state A asked, P playing, D done, X off; rolls "312,207,88", the
+                                              challenger's first, then by turns
+  A watcher only looks: nothing of it goes into their books.
 ]]
 local G = BiSGamba
 local K = G.Kit
@@ -78,6 +88,108 @@ function D.MayOpen()
   return d.neverOpen ~= true and d.autoOpen ~= false
 end
 
+D.STOP = 60                       -- seconds the other side may leave a roll lying before the game can be called off
+
+--- Tell the group how our own game stands (only whoever challenged does). `to`: one person who just opened the window.
+function D.Live(state, to)
+  local g = D.game
+  if not g or g.pretend or not g.mine or not K.Channel() then return end
+  local out, len, from = {}, 0, #g.rolls + 1
+  while from > 1 and len < 110 do from = from - 1 len = len + #tostring(g.rolls[from].roll) + 1 end
+  if from % 2 == 0 then from = from + 1 end                  -- the first of them is always the challenger's
+  for i = from, #g.rolls do out[#out + 1] = g.rolls[i].roll end
+  state = state or (g.state == "ASKED" and "A" or g.state == "PLAY" and "P" or "D")
+  local list = #out > 0 and table.concat(out, ",") or "-"
+  if to then G.Comm.SendTo(to, "DRLIVE", g.id, g.foe, g.start, g.wager, state, list)
+  else G.Comm.Send("DRLIVE", g.id, g.foe, g.start, g.wager, state, list) end
+end
+function D.Replay(to) if D.Active() then D.Live(nil, to) end end
+
+--- Somebody else's game, from what its challenger says. Every roll has to follow from the one before, or it is not shown.
+function D.Heard(from, p)
+  local id, foe, state = p[2], p[3], p[6]
+  local start, wager = math.floor(tonumber(p[4]) or 0), math.floor(tonumber(p[5]) or -1)
+  if not id or id == "" or not foe or foe == "" or foe == from or start < 2 or start > D.MAX_START or wager < 0 or wager > D.MAX_WAGER then return end
+  if foe == K.MyName() or (D.game and D.game.id == id) then return end      -- that one is ours
+  local w = D.watch
+  if w and w.id ~= id and w.state ~= "DONE" and GetTime() - w.heard < 90 then return end   -- one at a time: the one being watched
+  if state == "X" then
+    if w and w.id == id then D.watch = nil D.Refresh() end
+    return
+  end
+  local g = { id = id, first = from, foe = foe, start = start, wager = wager, max = start, rolls = {}, watch = true, heard = GetTime(), turn = from,
+    state = state == "A" and "ASKED" or "PLAY" }
+  if state ~= "A" then
+    for s in (p[7] or ""):gmatch("%d+") do
+      local roll = tonumber(s)
+      if g.state ~= "PLAY" or roll < 1 or roll > g.max then return end
+      g.rolls[#g.rolls + 1] = { who = g.turn, roll = roll, max = g.max }
+      if roll == 1 then g.state, g.loser, g.winner, g.over = "DONE", g.turn, g.turn == from and foe or from, GetTime()
+      else g.max, g.turn = roll, g.turn == from and foe or from end
+    end
+  end
+  if w and w.id == id and w.state == "DONE" then return end
+  D.watch = g
+  D.Refresh()
+end
+
+--- A 1 typed now by `name` answers a challenge, so it is not a seat at the table.
+function D.Claims(name)
+  local g, w = D.game, D.watch
+  if g and not g.pretend and (g.state == "ASKED" and g.foe == name or g.state == "INVITED" and g.chat and name == K.MyName()) then return true end
+  return w ~= nil and w.state == "ASKED" and w.foe == name and GetTime() - w.heard < D.ANSWER
+end
+
+--- A challenge in this group's chat has no answer yet: a table opened now would catch its 1.
+function D.Waiting()
+  local g, w = D.game, D.watch
+  if g and not g.pretend and g.chat and (g.state == "ASKED" or g.state == "INVITED") then return true end
+  return w ~= nil and w.state == "ASKED" and GetTime() - w.heard < D.ANSWER
+end
+
+--- What somebody typed in the group. True when it was the answer to a challenge.
+function D.OnChat(text, sender)
+  local g = D.game
+  if not g or g.pretend or not g.chat or (g.state ~= "ASKED" and g.state ~= "INVITED") then return false end
+  local name = K.Canon(K.Bare(sender))
+  text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if text ~= "1" and text ~= "-1" then return false end
+  if g.state == "ASKED" and name == g.foe then
+    if text == "1" then D.Begin() else K.Print(("deathroll: %s declined"):format(g.foe)) D.Live("X") D.game = nil D.Refresh() end
+    return true
+  elseif g.state == "INVITED" and name == K.MyName() then
+    D.Answer(text == "1", true)
+    return true
+  end
+  return false
+end
+
+--- They said yes: we challenged, we roll first.
+function D.Begin()
+  local g = D.game
+  g.state, g.turn, g.turnAt = "PLAY", K.MyName(), GetTime()
+  if G.Sound then pcall(G.Sound.Play, "you") end
+  D.Live()
+  D.Show()
+end
+
+--- The other side has not rolled for a minute: nobody has to sit in a game that will not end.
+function D.CanStop()
+  local g = D.game
+  return g ~= nil and not g.pretend and g.state == "PLAY" and g.turn == g.foe and GetTime() - (g.turnAt or 0) >= D.STOP
+end
+function D.Stop()
+  local g = D.game
+  if not D.CanStop() then return false end
+  Send("DRBYE", g.id)
+  if g.chat then K.Say(D.OFF) end
+  D.Live("X")
+  D.game = nil
+  D.Refresh()
+  return true
+end
+D.OFF = "Deathroll called off, nobody owes anything"
+
 --- Challenge `foe` from `start` for `wager` gold. Answers true or nil, why.
 function D.Challenge(foe, start, wager)
   if foe then
@@ -91,18 +203,25 @@ function D.Challenge(foe, start, wager)
   if not D.CanReach(foe) then return nil, foe .. " is not in your group or guild (use their whole name)" end
   if start < 2 or start > D.MAX_START then return nil, "start somewhere from 2 to " .. D.MAX_START end
   if wager < 0 or wager > D.MAX_WAGER then return nil, "a wager from 0 to " .. K.Gold(D.MAX_WAGER) end
+  -- in the group the answer is a 1 in chat, and while people join a table a 1 means that
+  local chat = K.InGroup(foe) and K.Channel() ~= nil and db().announce ~= false
+  if chat and G.Game.state == "JOIN" then return nil, "people are joining a table with a 1 right now, wait for the rolls" end
   local d = db()
   d.drseq = (tonumber(d.drseq) or 0) + 1
   local id = K.MyName() .. ":dr" .. d.drseq
   D.game = { id = id, foe = foe, start = start, wager = wager, max = start, rolls = {},
-             mine = true, first = K.MyName(), state = "ASKED", at = K.Now() }
+             mine = true, first = K.MyName(), state = "ASKED", at = K.Now(), chat = chat }
   Send("DRASK", id, start, wager)
-  K.Print(("deathroll: challenged %s from %d for %s - waiting for an answer"):format(foe, start,
-    wager > 0 and K.Gold(wager) or "fun"))
+  D.Live()
+  if chat then
+    K.Say(("Deathroll %s, %s: type 1 to accept. I roll first, /roll %d"):format(wager > 0 and K.Gold(wager) or "for fun", foe, start))
+  else K.Print(("deathroll: challenged %s from %d for %s - waiting for an answer"):format(foe, start,
+    wager > 0 and K.Gold(wager) or "fun")) end
   local g = D.game
   K.After(D.ANSWER, function()
     if D.game == g and g.state == "ASKED" then
-      K.Print(("deathroll: no answer from %s. They may not run BiS Gamba."):format(foe))
+      K.Print((chat and "deathroll: no answer from %s" or "deathroll: no answer from %s. They may not run BiS Gamba."):format(foe))
+      D.Live("X")
       D.game = nil
       D.Refresh()
     end
@@ -111,13 +230,16 @@ function D.Challenge(foe, start, wager)
   return true
 end
 
-function D.Answer(yes)
+--- `typed`: the 1 stands in the chat already.
+function D.Answer(yes, typed)
   local g = D.game
   if not g or g.state ~= "INVITED" then return false end
   if yes then
     Send("DRYES", g.id)
-    g.state, g.turn = "PLAY", g.foe              -- the challenger rolls first
-    K.Print(("deathroll with %s: they roll first"):format(g.foe))
+    g.state, g.turn, g.turnAt = "PLAY", g.foe, GetTime()              -- the challenger rolls first
+    if g.chat then
+      if not typed then SendChatMessage("1", K.Channel()) end         -- the record: they said yes
+    else K.Print(("deathroll with %s: they roll first"):format(g.foe)) end
   else
     Send("DRNO", g.id, "declined")
     D.game = nil
@@ -130,6 +252,8 @@ function D.TakeBack()
   local g = D.game
   if not g or g.state ~= "ASKED" then return false end
   Send("DRBYE", g.id)
+  if g.chat then K.Say(D.OFF) end
+  D.Live("X")
   D.game = nil
   D.Refresh()
   return true
@@ -155,7 +279,9 @@ function D.Apply(who, roll, max)
   g.rolls[#g.rolls + 1] = { who = who, roll = roll, max = max }
   g.rolled = nil
   if roll == 1 then return D.Finish(who) end
-  g.max, g.turn = roll, other(g, who)
+  g.max, g.turn, g.turnAt = roll, other(g, who), GetTime()
+  D.Live()
+  if g.turn == g.foe then K.After(D.STOP + 0.5, function() if D.game == g and D.CanStop() then D.Refresh() end end) end   -- "Call it off" appears
   if g.turn == K.MyName() and G.Sound then pcall(G.Sound.Play, "you") end
   D.Refresh()
   return true
@@ -164,7 +290,7 @@ end
 function D.Finish(loser)
   local g = D.game
   local winner = other(g, loser)
-  g.state, g.winner, g.loser = "DONE", winner, loser
+  g.state, g.winner, g.loser, g.over = "DONE", winner, loser, GetTime()
   if g.wager > 0 then
     G.Ledger.Add(loser, winner, g.wager)
     if G.AddRound then
@@ -175,9 +301,13 @@ function D.Finish(loser)
   end
   local me = K.MyName()
   if G.Sound then pcall(G.Sound.Play, me == winner and "win" or "lose") end
-  K.Print(("deathroll: %s rolled 1 - %s"):format(loser == me and "you" or loser,
+  if g.chat then                                     -- one line for everybody, from whoever challenged
+    if g.mine then K.Say(g.wager > 0 and ("%s rolled the 1: %s owes %s %s"):format(loser, loser, winner, K.Gold(g.wager))
+      or ("%s rolled the 1. For fun, nobody owes anything"):format(loser)) end
+  else K.Print(("deathroll: %s rolled 1 - %s"):format(loser == me and "you" or loser,
     g.wager > 0 and (("%s %s %s"):format(loser == me and "you owe" or (loser .. " owes"),
-      winner == me and "you" or winner, K.Gold(g.wager))) or "just for fun"))
+      winner == me and "you" or winner, K.Gold(g.wager))) or "just for fun")) end
+  D.Live()
   if G.Fire then
     pcall(G.Fire, "BiSGamba_RoundEnded", { id = g.id, winner = winner, loser = loser, amount = g.wager,
       max = g.start, host = g.first, at = K.Now(), mode = "dr" })
@@ -208,12 +338,14 @@ function D.OnComm(msg, sender)
   for s in (msg .. "\t"):gmatch("(.-)\t") do p[#p + 1] = s end
   local op, id = p[1], p[2]
   local g = D.game
+  if op == "DRLIVE" then return K.InGroup(sender) and D.Heard(sender, p) or nil end
   if op == "DRASK" then
     local start, wager = math.floor(tonumber(p[3]) or 0), math.floor(tonumber(p[4]) or -1)
     if start < 2 or start > D.MAX_START or wager < 0 or wager > D.MAX_WAGER or not id then return end
     if D.Active() then G.Comm.SendTo(sender, "DRNO", id, "busy") return end
     D.game = { id = id, foe = sender, start = start, wager = wager, max = start, rolls = {},
-               mine = false, first = sender, state = "INVITED", at = K.Now() }
+               mine = false, first = sender, state = "INVITED", at = K.Now(),
+               chat = K.InGroup(sender) and K.Channel() ~= nil }
     if G.Sound then pcall(G.Sound.Play, "open") end     -- (Sound.Play keeps quiet when sounds are off)
     -- NEVER OPENS WHAT THE PLAYER SHUT (Forever 1.0 sweep, 7 Nov): "never open anything" and the pop-up switch
     -- hold here too - the challenge waits, one chat line says who and how to answer
@@ -222,21 +354,26 @@ function D.OnComm(msg, sender)
     else
       K.Print(("deathroll: %s challenges you - 1-%d for %s. %s to answer, within %d seconds"):format(sender, start,
         wager > 0 and K.Gold(wager) or "fun", T.text("ink", "/bisgamba dr"), D.ANSWER))
-      if D.frame and D.frame:IsShown() then D.Refresh() end
+      D.Refresh()
     end
     return
   end
   if not g or g.id ~= id or g.foe ~= sender then return end
   if op == "DRYES" and g.state == "ASKED" then
-    g.state, g.turn = "PLAY", K.MyName()
-    K.Print(("deathroll: %s accepted - you roll first, 1-%d"):format(sender, g.start))
-    D.Show()
+    if not g.chat then K.Print(("deathroll: %s accepted - you roll first, 1-%d"):format(sender, g.start)) end
+    D.Begin()
   elseif op == "DRNO" and g.state == "ASKED" then
     K.Print(("deathroll: %s %s"):format(sender, p[3] == "busy" and "is in another deathroll" or "declined"))
+    D.Live("X")
     D.game = nil
     D.Refresh()
   elseif op == "DRBYE" and g.state == "INVITED" then
     K.Print(("deathroll: %s took the challenge back"):format(sender))
+    D.game = nil
+    D.Refresh()
+  elseif op == "DRBYE" and g.state == "PLAY" and g.turn == K.MyName() then       -- only whoever waits for our roll may call it off
+    K.Print(("deathroll: %s called it off, you had not rolled"):format(sender))
+    D.Live("X")
     D.game = nil
     D.Refresh()
   elseif op == "DRROLL" and g.state == "PLAY" then
@@ -512,7 +649,11 @@ local function Opponent()
   return D.pick
 end
 
+--- FACE TO FACE, A PAGE OF THE GAMBA WINDOW (Duel.lua) since 3.0.0; the window below is the one from before (db.classic).
+local function page() return G.Duel and G.Room.On() and G.Duel or nil end
+
 function D.Refresh()
+  if page() then return page().Changed() end
   local f = D.frame
   if not f then return end
   local g, me = D.game, K.MyName()
@@ -621,6 +762,7 @@ function D.Celebrate(winner, loser)
 end
 
 function D.Show(name)
+  if page() then page().Changed() return page().Show(name) end
   local f = D.Build()
   if name and name ~= "" and not D.Active() then D.pick = name f.who:SetText(name) end
   if not D.Active() and not D.pick and UnitIsPlayer and UnitIsPlayer("target") then
@@ -653,6 +795,7 @@ function D.Place()
 end
 
 function D.Toggle()
+  if page() then return page().Toggle() end
   if D.frame and D.frame:IsShown() then D.frame:Hide() else D.Show() end
 end
 

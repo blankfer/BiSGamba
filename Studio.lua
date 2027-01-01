@@ -13,7 +13,7 @@
     - the books: G.Stats (the board and the seats' crown and fire), G.Streak, G.BestLedger, Ledger.Net and
       UI.DebtLines - swapped for pretend ones, the saved BiSGambaDB never touched;
     - the look: G.View (3D seats, or the round table) - db.view stays what the player picked;
-    - the deathroll: D.game, a pretend duel marked `pretend` - its button rolls nothing, a roll never books it.
+    - the deathroll: D.game (or D.watch), a pretend duel marked `pretend` - its button rolls nothing, a roll never books it.
   The pretend round's host is one of the pretend people, so a real roll mid-run is the host's to read, never ours:
   nothing settles, nothing is said in chat, no gold moves. Clear() puts every lent thing back, closes what was opened
   and leaves the panels as they were. A stage proves how a window LOOKS, never that a real round triggers it.
@@ -132,6 +132,14 @@ local function lend(t, k, fn)
   t[k] = fn
 end
 
+--- How the real window stood, kept once whatever is staged first: one Clear puts it back after any number of stages.
+local function keepRoom()
+  local R = G.Room
+  if not ST.realRoom then
+    ST.realRoom = { shown = R.Shown(), could = R.could, picking = R.picking, tab = R.tab, small = K.DB().small }
+  end
+end
+
 local function lendBooks(view)
   local stats, debts, streaks = ST.Book()
   lend(G, "View", function() return view end)
@@ -195,7 +203,7 @@ local function table_(kind, view, ledger)
   if inFight() then return nil, "in a fight" end
   local UI = G.UI
   if G.Room and not ST.realRoom then                                 -- the window from before, for its own picture
-    ST.realRoom = { shown = G.Room.Shown() }
+    keepRoom()
     G.Room.Hide()
     G.Room.lent = true
   end
@@ -257,9 +265,7 @@ local function room_(n, rolled, mine, done, lohi)
   if inFight() then return nil, "in a fight" end
   local R, Game = G.Room, G.Game
   if not (R and R.Build()) then return nil, "no round table" end
-  if not ST.realRoom then
-    ST.realRoom = { shown = R.Shown(), could = R.could, picking = R.picking, tab = R.tab, small = K.DB().small, place = true }
-  end
+  keepRoom()
   K.DB().small = nil
   local fields = ST.Round("room")
   fields.players, fields.order = ST.Crowd(n, rolled, mine)
@@ -289,35 +295,41 @@ end
 
 ST.Room = room_                       -- (the probe deck stages every size through it)
 
--- THE DEATHROLL: a pretend duel, your turn
-local function duel()
+-- THE DEATHROLL: a pretend duel, your turn; `how` = "watch" (two others play), "pick" (nobody picked yet), "won"
+local function duel(how)
   if inFight() then return nil, "in a fight" end
-  local D = G.Deathroll
-  if not (D and D.Build) then return nil, "no deathroll" end
-  local f = D.Build()
+  local D, R, V = G.Deathroll, G.Room, G.Duel
+  if not (D and V and R and R.Build()) then return nil, "no deathroll" end
+  keepRoom()
   if not ST.realDR then
-    ST.realDR = { game = D.game, pick = D.pick, scroll = D.scroll, shown = f:IsShown() }
+    ST.realDR = { game = D.game, pick = D.pick, watch = D.watch, looks = D.looks, own = V.own, seen = V.seen, gold = V.gold, fun = V.fun }
   end
-  local who, foe = me(), full("Brakka")
-  D.game = { id = "studio", foe = foe, start = 1000, wager = 500, max = 412, mine = true, first = who,
-             state = "PLAY", turn = who, at = K.Now(), pretend = true,
-             rolls = { { who = who, roll = 893, max = 1000 }, { who = foe, roll = 640, max = 893 },
-                       { who = who, roll = 597, max = 640 }, { who = foe, roll = 412, max = 597 } } }
-  D.pick = nil
-  D.Refresh()
-  D.Place()
-  f:Show()
-  -- the foe is nobody the client can draw: their race's stand-in (the table's checked display ids)
-  local m, id = f.them, G.DISPLAY and G.DISPLAY.Orc and G.DISPLAY.Orc[2]
-  if m and id then
-    pcall(m.ClearModel, m)
-    pcall(m.SetDisplayInfo, m, id)
-    if m.SetPortraitZoom then pcall(m.SetPortraitZoom, m, 0) end
-    pcall(m.SetFacing, m, -(D.FACE or 0))
-    pcall(m.SetAnimation, m, G.ANIM.stand)
+  K.DB().small = nil
+  lendBooks("3d")
+  lend(R, "On", function() return true end)
+  local a, b, other = me(), full("Brakka"), full("Lune")
+  if how == "watch" then a = other end
+  lend(R, "Debt", function(from, to) return how == "won" and from == b and to == a and { from = from, to = to, amount = 500 } or nil end)
+  D.looks = { [b] = { name = b, class = "WARRIOR", race = "Orc", sex = 2 }, [other] = { name = other, class = "MAGE", race = "Troll", sex = 3 } }
+  D.pick, D.watch, D.game, V.own, V.fun = nil, nil, nil, nil, nil
+  if how == "pick" then V.gold, V.own = 500, true
+  else
+    local g = { id = "studio", foe = b, start = 1000, wager = 500, max = 412, mine = true, first = a, state = "PLAY", turn = a, at = K.Now(), pretend = true,
+      heard = GetTime(), watch = how == "watch" or nil,
+      rolls = { { who = a, roll = 893, max = 1000 }, { who = b, roll = 640, max = 893 }, { who = a, roll = 597, max = 640 }, { who = b, roll = 412, max = 597 } } }
+    if how == "won" then
+      g.rolls[5], g.rolls[6] = { who = a, roll = 38, max = 412 }, { who = b, roll = 1, max = 38 }
+      g.state, g.winner, g.loser, g.over, g.cheered = "DONE", a, b, GetTime(), true
+    end
+    if how == "watch" then D.watch = g else D.game = g end
+    V.seen = g.id
   end
-  return f
+  R.could, R.picking, R.tab = true, nil, R.DUEL
+  R.Show()
+  if not R.f:IsShown() then return nil, "the window would not open" end
+  return R.f
 end
+ST.Duel = duel                        -- (the probe deck too)
 
 --- Everything back: the real functions, the real round, the panels as they were, windows shut that were shut.
 function ST.Clear()
@@ -344,24 +356,18 @@ function ST.Clear()
     if u.shown then UI:Refresh() else UI.frame:Hide() end
   end
   ST.realUI = nil
+  local D, V, r = G.Deathroll, G.Duel, ST.realDR
+  if r then D.game, D.pick, D.watch, D.looks, V.own, V.seen, V.gold, V.fun = r.game, r.pick, r.watch, r.looks, r.own, r.seen, r.gold, r.fun end
   local R, was = G.Room, ST.realRoom
   if R and was then
     R.lent = nil
     R.could, R.picking = was.could, was.picking
     R.tab = was.tab or R.tab
     if was.small then K.DB().small = true end
-    if was.place then R.Hide() if was.shown then R.Show() end elseif was.shown then R.Show() end
+    R.Hide()
+    if was.shown then R.Show() end
   end
   ST.realRoom = nil
-  local D, r = G.Deathroll, ST.realDR
-  if D and r then
-    D.game, D.pick, D.scroll = r.game, r.pick, r.scroll
-    local f = D.frame
-    if f then
-      if f.them then f.them.who = nil end        -- the stand-in goes: the next look wears the real one
-      if r.shown then D.Refresh() else f:Hide() end
-    end
-  end
   ST.realDR = nil
 end
 
@@ -402,10 +408,15 @@ ST.SHOTS = {
       if f then react("Vex", "Pell") end
       return f, why
     end },
-  { id = "deathroll", title = "Deathroll",
-    caption = "Deathroll, one on one: you on the left, your opponent on the right, every roll out of the last one. Whoever rolls a 1 pays.",
-    files = { "Deathroll.lua" }, wait = ST.WAIT,
-    Stage = duel },
+  { id = "deathroll", title = "Deathroll, face to face",
+    caption = "Deathroll, one on one: face to face, the number to roll between you, every roll out of the last one. Whoever rolls the 1 pays.",
+    files = { "Duel.lua", "Deathroll.lua" }, wait = ST.WAIT + 0.5, Stage = function() return duel() end },
+  { id = "deathroll-watch", title = "Watching a deathroll",
+    caption = "Two others play a deathroll: with the Gamba window open you watch every roll.",
+    files = { "Duel.lua" }, wait = ST.WAIT + 0.5, Stage = function() return duel("watch") end },
+  { id = "deathroll-won", title = "A deathroll, over",
+    caption = "The 1 fell: the winner cheers, and the window says who pays whom.",
+    files = { "Duel.lua" }, wait = ST.WAIT + 0.5, Stage = function() return duel("won") end },
 }
 
 --- The list for BiS Studio: copies of the words, the real functions (each Clear is ST.Clear).

@@ -457,7 +457,7 @@ assert(#TOC >= 2, "the TOC lists files")
 -- DeckApp.lua (22 Nov 2026): the phone's app, after the table, before the API
 -- Studio.lua (12 Dec 2026): BiS Studio's shot list, after every window it stages, before the API that hands it out
 -- Room.lua (31 Dec 2026): the round table, in front of the window from before
-assert(TOC[#TOC - 6] == "BiSGamba.lua" and TOC[#TOC - 5] == "Deathroll.lua" and TOC[#TOC - 4] == "Table.lua" and TOC[#TOC - 3] == "Room.lua"
+assert(TOC[#TOC - 7] == "BiSGamba.lua" and TOC[#TOC - 6] == "Deathroll.lua" and TOC[#TOC - 5] == "Table.lua" and TOC[#TOC - 4] == "Room.lua" and TOC[#TOC - 3] == "Duel.lua"
   and TOC[#TOC - 2] == "DeckApp.lua" and TOC[#TOC - 1] == "Studio.lua" and TOC[#TOC] == "API.lua",
   "BiSGamba.lua, then Deathroll.lua, Table.lua, DeckApp.lua and Studio.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
 for _, f in ipairs(TOC) do
@@ -2867,7 +2867,9 @@ do
   addon = {}
   ok = D.Challenge("  Frank G ", 1000, 50)
   check(ok and D.game.state == "ASKED" and D.game.foe == "Frank G", "a guildmate outside the group can be challenged")
-  check(last():find("^DRASK\tKumlust:dr%d+\t1000\t50$"), "the challenge goes out: " .. last())
+  runTimers(1)
+  check(addon[#addon - 1]:find("^DRASK\t[^\t]+:dr%d+\t1000\t50$"), "the challenge goes out: " .. addon[#addon - 1])
+  check(last():find("^DRLIVE\t[^\t]+:dr%d+\t[^\t]+\t1000\t50\tA\t%-$"), "and the group hears there is one to watch: " .. last())
   local id = D.game.id
   check(not D.Challenge("Dps2", 100, 1), "one deathroll at a time")
   from("Frank G", "DRYES", id)
@@ -3793,7 +3795,7 @@ do
   end
   check(A.version >= 2 and type(A.StudioShots) == "function", "studio: the API offers the studio its list (version 2)")
   local shots = A.StudioShots()
-  check(type(shots) == "table" and #shots >= 3 and #shots <= 8, "studio: a list of 3-8 shots: " .. tostring(shots and #shots))
+  check(type(shots) == "table" and #shots >= 3 and #shots <= 10, "studio: a list of 3-10 shots: " .. tostring(shots and #shots))
   local ids, seen = {}, {}
   for _, s in ipairs(shots or {}) do
     check(type(s.id) == "string" and s.id:match("^[a-z0-9]+[a-z0-9%-]*$") and not seen[s.id], "studio: a kebab-case id, once: " .. tostring(s.id))
@@ -3886,8 +3888,8 @@ do
   restored("big-win")
 
   f = ids["deathroll"].Stage()
-  check(f == D.frame and f:IsShown() and D.game and D.game.pretend and D.game.turn == me, "STAGE deathroll: a duel, your turn")
-  check(strip(D.frame.go.text:GetText()) == "/roll 412", "deathroll: the button says the roll: " .. strip(D.frame.go.text:GetText()))
+  check(f == G.Room.f and f:IsShown() and D.game and D.game.pretend and D.game.turn == me, "STAGE deathroll: a duel, your turn")
+  check(G.Room.go.said == "Roll 412" and G.Duel.f:IsShown(), "deathroll: the key says the roll: " .. tostring(G.Room.go.said))
   check(D.Roll() == false and #rolled == nRolled, "deathroll: its button rolls nothing")
   fire("CHAT_MSG_SYSTEM", me .. " rolls 1 (1-412)")
   check(#BiSGambaDB.debts == 1 and D.game.state == "PLAY", "deathroll: a real 1 mid-stage books nothing")
@@ -3932,6 +3934,10 @@ end
 -- THE ROUND TABLE (Room.lua)
 assert(loadfile("dev/room_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, strip = strip, Frame = Frame, runTimers = runTimers,
   rolled = rolled, group = group, newFrame = newFrame, fight = function(on) inCombat = on fire(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED") end })
+
+-- THE DEATHROLL, FACE TO FACE (Duel.lua)
+assert(loadfile("dev/duel_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, strip = strip, runTimers = runTimers, addon = function() return addon end,
+  rolled = rolled, group = group })
 
 print(("%d checks, %d failed"):format(pass + fail, fail))
 os.exit(fail == 0 and 0 or 1)
