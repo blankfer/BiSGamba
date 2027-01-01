@@ -3,7 +3,7 @@
     python dev/art.py            (needs Pillow and numpy; run again after a change, then restart the game: a new picture is not seen by /reload)"""
 import os
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Art")
 rng = np.random.default_rng(7)
 
@@ -116,6 +116,108 @@ def portal(n=256):
     im[..., :3] = rgb
     im[..., 3] = np.clip(np.where(r <= edge, 1, haze * .8), 0, 1) * np.clip((1 - r) / .06, 0, 1)
     save("portal", im)
+    grey = dark * .25 + .78 * np.clip(light * 1.5, 0, 1)[..., None]      # the same one to colour in the game (Looks.lua): your own
+    im[..., :3] = grey + (1 - grey) * (np.clip(light - .62, 0, 1) * 1.9)[..., None]
+    save("gate", im)
 
 
-table(); floor(); small(); portal()
+def looks(n=128):
+    """The dice you earn (Looks.lua, 1 Jan 2027). At twenty people a die is 23 pixels: a colour and a material, never a drawing. The middle stays one
+    calm colour, the number stands on it; only the edge is worked. Gold, red and cream are taken. And the ring: the best and the worst keep theirs on."""
+    y, x = np.mgrid[0:n, 0:n]
+    x, y = (x + .5) / n, (y + .5) / n
+    def box(x0, y0, x1, y1, r):
+        qx, qy = np.abs(x - (x0 + x1) / 2) - (x1 - x0) / 2 + r, np.abs(y - (y0 + y1) / 2) - (y1 - y0) / 2 + r
+        return .5 - (np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r) * n / 1.5
+    def noise(size, k):
+        a = rng.normal(0, 1, (size, size))
+        a = (a - a.min()) / np.ptp(a)
+        return (np.asarray(Image.fromarray((a * 255).astype("uint8")).resize((n, n), Image.BICUBIC)) / 255 - .5) * k
+    def veins(f, k):                                        # soft lines through the stone, where a slow noise crosses its middle
+        v = noise(5, 2) + noise(11, .8)
+        return np.exp(-(v / f) ** 2) * k
+    for name, side, edge, face, line, work in (
+        ("die_stone", "4d5056", "83888f", "c3c6ca", "aeb2b8", lambda: noise(40, .5) + noise(80, .3)),
+        ("die_jade", "0d5a3a", "1f9a62", "bfeed2", "7fe3ae", lambda: veins(.09, .34) + noise(9, .22)),
+        ("die_moon", "4b6fae", "8fb6ee", "eef5ff", "ffffff", lambda: noise(7, .34) + veins(.05, .22)),
+        ("die_ebony", "08080b", "17171d", "2a2a33", "c9ced8", lambda: noise(22, .07)),
+    ):
+        im = np.zeros((n, n, 4))
+        over(im, np.zeros(3), np.clip(box(.08, .22, .94, 1.0, .24), 0, 1) * .42)
+        grain = work()[..., None]
+        over(im, hexa(side) * (1 + grain * .5), box(.06, .12, .94, .94, .23))
+        over(im, hexa(edge) * (1.12 - .24 * y)[..., None] + grain * .5, box(.06, .03, .94, .82, .23))
+        rim = 1 - np.abs(box(.06, .03, .94, .82, .23) - 4.5) / 3
+        over(im, hexa(line), np.clip(rim, 0, 1) * np.clip(.95 - y * .7, .15, 1) * (.9 if name == "die_ebony" else .6))
+        over(im, hexa(face) + grain * .06, box(.19, .135, .81, .715, .15))
+        save(name, im)
+    im = np.ones((n, n, 4))                                 # the ring: white, coloured in the game
+    im[..., 3] = np.clip(box(.0, .0, 1.0, .88, .27), 0, 1) * (1 - np.clip(box(.065, .065, .935, .815, .22), 0, 1))
+    save("ring", im)
+    # the rune circle, white, seen from above: two lines, twelve signs between them, a star of lines inside. The game colours it and lays it flat
+    n = 256
+    d = Image.new("L", (n * 4, n * 4), 0)
+    p, c = ImageDraw.Draw(d), n * 2
+    def at(a, r): return c + np.cos(a) * r * c, c + np.sin(a) * r * c
+    for r, w in ((.96, 14), (.70, 9)):
+        p.ellipse([c - r * c, c - r * c, c + r * c, c + r * c], outline=255, width=w)
+    for i in range(7):                                      # (seven points: six would be somebody's faith)
+        a = i * 2 * np.pi / 7 - np.pi / 2
+        p.line([at(a, .70), at(a + 6 * np.pi / 7, .70)], fill=150, width=6)
+    SIGNS = (((0, 1), (0, -1), (.6, -.3)), ((-.5, 1), (0, -1), (.5, 1)), ((0, 1), (0, -1), (-.6, 0), (.6, .2)), ((-.5, -1), (.5, 0), (-.5, 1)), ((-.5, 1), (-.5, -1), (.5, 1), (.5, -1)), ((0, 1), (0, 0), (-.5, -1), (0, 0), (.5, -1)))
+    for i in range(12):
+        a = i * np.pi / 6 + .26
+        mx, my = at(a, .83)
+        pts = [(mx + (sx * -np.sin(a) + sy * np.cos(a)) * c * .075, my + (sx * np.cos(a) + sy * np.sin(a)) * c * .075) for sx, sy in SIGNS[i % 6]]
+        p.line(pts, fill=255, width=12, joint="curve")
+    a = np.asarray(d.resize((n, n), Image.LANCZOS)) / 255.
+    soft = np.asarray(d.resize((n, n), Image.LANCZOS).filter(ImageFilter.GaussianBlur(5))) / 255.
+    im = np.ones((n, n, 4))
+    im[..., 3] = np.clip(a * .95 + soft * .9, 0, 1)
+    save("rune", im)
+
+
+def crowns(n=128):
+    """Two crowns, seen from a little above like everybody here. Painted four times as big and made small: at twenty people one is 22 pixels wide."""
+    m = n * 4
+    def shape(draw):
+        im = Image.new("L", (m, m), 0)
+        draw(ImageDraw.Draw(im))
+        return np.asarray(im.resize((n, n), Image.LANCZOS)) / 255.
+    X = (.07, .285, .5, .715, .93)
+    TOP = (.40, .27, .20, .27, .40)
+    def body(d, grow=0.):
+        g = grow * m
+        pts = [(.13, .80)]
+        for i in range(5):
+            pts.append((X[i], TOP[i]))
+            if i < 4: pts.append(((X[i] + X[i + 1]) / 2, .56 - .02 * (1.5 - abs(i - 1.5))))
+        pts.append((.87, .80))
+        q = [(x * m, y * m) for x, y in pts]
+        d.polygon(q, fill=255)
+        if g: d.line(q + [q[0], q[1]], fill=255, width=int(g * 2), joint="curve")
+        d.ellipse([.13 * m - g, .69 * m - g, .87 * m + g, .91 * m + g], fill=255)
+        for x, y in zip(X, TOP):
+            r = .052 * m + g
+            d.ellipse([x * m - r, y * m - r, x * m + r, y * m + r], fill=255)
+    def band(d): d.ellipse([.13 * m, .69 * m, .87 * m, .91 * m], fill=255); d.polygon([(.13 * m, .70 * m), (.87 * m, .70 * m), (.87 * m, .80 * m), (.13 * m, .80 * m)], fill=255)
+    def above(d): d.ellipse([.10 * m, .56 * m, .90 * m, .775 * m], fill=255); d.rectangle([0, 0, m, .66 * m], fill=255)
+    def stones(d):
+        for x, y in ((.27, .815), (.5, .845), (.73, .815)): d.ellipse([(x - .042) * m, (y - .034) * m, (x + .042) * m, (y + .034) * m], fill=255)
+    y, x = np.mgrid[0:n, 0:n]
+    x, y = (x + .5) / n, (y + .5) / n
+    for name, dark, mid, light, stone in (("crown_gold", "7a4b08", "e6a520", "fff0b0", "c8322a"), ("crown_silver", "4a5260", "aeb8c6", "ffffff", "3f74d6")):
+        im = np.zeros((n, n, 4))
+        over(im, hexa("15110c"), shape(lambda d: body(d, .022)) * .9)          # a dark line round it: it must read on hair and on fur
+        lit = np.clip(.5 + .5 * np.cos((x - .36) * 7.5), 0, 1)[..., None]
+        over(im, hexa(dark) + (hexa(mid) - hexa(dark)) * (.45 + .55 * lit), shape(body))
+        over(im, hexa(mid) + (hexa(light) - hexa(mid)) * lit ** 2, shape(band) * (1 - shape(above)))
+        for px, py in zip(X, TOP):
+            r = np.hypot(x - px, y - py)
+            over(im, hexa(light) + (hexa(mid) - hexa(light)) * np.clip(np.hypot(x - px + .015, y - py + .018) / .055, 0, 1)[..., None], np.clip((.05 - r) * n, 0, 1))
+        over(im, hexa(stone), shape(stones))
+        over(im, np.ones(3), shape(lambda d: [d.ellipse([(a - .018) * m, (b - .020) * m, (a + .002) * m, (b - .004) * m], fill=255) for a, b in ((.27, .815), (.5, .845), (.73, .815))]) * .8)
+        save(name, im)
+
+
+table(); floor(); small(); portal(); looks(); crowns()

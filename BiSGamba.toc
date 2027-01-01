@@ -32,6 +32,9 @@ Table.lua
 Room.lua
 Duel.lua
 Setup.lua
+Looks.lua
+Titles.lua
+Others.lua
 Tell.lua
 Studio.lua
 API.lua

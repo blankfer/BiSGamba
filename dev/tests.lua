@@ -250,6 +250,7 @@ C_ChatInfo = { RegisterAddonMessagePrefix = function() end, SendAddonMessage = f
 function SetPortraitTexture(tex, unit) tex.portrait = unit end
 CLASS_ICON_TCOORDS = { SHAMAN = { 0, 0.25, 0.25, 0.5 }, MAGE = { 0.25, 0.5, 0, 0.25 } }
 function Frame:SetTexture(t) self.tex = t end
+function Frame:SetVertexColor(r, g, b, al) self.vertex = { r, g, b, al } end
 function Frame:SetColorTexture(r, g, b, a)
   if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then
     error("SetColorTexture needs colorR, colorG, colorB [, colorA]")
@@ -457,8 +458,7 @@ assert(#TOC >= 2, "the TOC lists files")
 -- Tell.lua (1 Jan 2027): what Gamba has, said once for every device, after the window, before the API
 -- Studio.lua (12 Dec 2026): BiS Studio's shot list, after every window it stages, before the API that hands it out
 -- Room.lua (31 Dec 2026): the round table, in front of the window from before
-assert(TOC[#TOC - 9] == "BiSGamba.lua" and TOC[#TOC - 8] == "Witness.lua" and TOC[#TOC - 7] == "Deathroll.lua" and TOC[#TOC - 6] == "Table.lua" and TOC[#TOC - 5] == "Room.lua" and TOC[#TOC - 4] == "Duel.lua"
-  and TOC[#TOC - 3] == "Setup.lua" and TOC[#TOC - 2] == "Tell.lua" and TOC[#TOC - 1] == "Studio.lua" and TOC[#TOC] == "API.lua",
+assert(table.concat(TOC, " ", #TOC - 12) == "BiSGamba.lua Witness.lua Deathroll.lua Table.lua Room.lua Duel.lua Setup.lua Looks.lua Titles.lua Others.lua Tell.lua Studio.lua API.lua",
   "BiSGamba.lua, then Deathroll.lua, Table.lua, Tell.lua and Studio.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
 for _, f in ipairs(TOC) do
   local fn = assert(loadfile(f), "TOC lists a file that does not exist: " .. f)
@@ -3600,7 +3600,7 @@ do
   end
   check(A.version >= 2 and type(A.StudioShots) == "function", "studio: the API offers the studio its list (version 2)")
   local shots = A.StudioShots()
-  check(type(shots) == "table" and #shots >= 3 and #shots <= 10, "studio: a list of 3-10 shots: " .. tostring(shots and #shots))
+  check(type(shots) == "table" and #shots >= 3 and #shots <= 14, "studio: a list of 3-14 shots: " .. tostring(shots and #shots))
   local ids, seen = {}, {}
   for _, s in ipairs(shots or {}) do
     check(type(s.id) == "string" and s.id:match("^[a-z0-9]+[a-z0-9%-]*$") and not seen[s.id], "studio: a kebab-case id, once: " .. tostring(s.id))
@@ -3778,9 +3778,15 @@ assert(loadfile("dev/tell_tests.lua"))({ G = G, check = check, said = said, fire
 -- THE OPTIONS PAGE (Setup.lua)
 assert(loadfile("dev/setup_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, runTimers = runTimers })
 
+-- WHAT YOU EARN BY PLAYING WITH PEOPLE (Looks.lua)
+assert(loadfile("dev/looks_tests.lua"))({ G = G, check = check, said = function() return chat end, fire = fire, from = from, runTimers = runTimers, addon = function() return addon end, group = group })
+
 -- THE DEATHROLL, FACE TO FACE (Duel.lua)
 assert(loadfile("dev/duel_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, strip = strip, runTimers = runTimers, addon = function() return addon end,
   rolled = rolled, group = group })
+
+-- SOMEBODY ELSE'S GAME ON OUR TABLE (Others.lua)
+assert(loadfile("dev/others_tests.lua"))({ G = G, check = check, said = function() return said end, print = function() return chat end, fire = fire, from = from, runTimers = runTimers, group = group, raid = function(v) inRaid = v end })
 
 print(("%d checks, %d failed"):format(pass + fail, fail))
 os.exit(fail == 0 and 0 or 1)

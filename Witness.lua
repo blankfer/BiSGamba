@@ -213,11 +213,14 @@ function W.Told(id, rd, voter)
   local mineIs
   for i = #list, 1, -1 do                                -- one person, one story
     local v = list[i]
-    if agree(v, rd) then mineIs = v
+    if agree(v, rd) then
+      mineIs = v
+      v.n = math.min(v.n or 0, rd.n or 0)                -- they count differently, or one does not say: the lower one
+      if v.host ~= rd.host then v.host = "?" end         -- whose table it was helps nobody then
     else v.w[voter] = nil if next(v.w) == nil then table.remove(list, i) end end
   end
   if not mineIs then
-    mineIs = { at = at, max = rd.max, winner = rd.winner, loser = rd.loser, amount = rd.amount, host = rd.host, mode = rd.mode, w = {}, got = K.Now() }
+    mineIs = { at = at, max = rd.max, winner = rd.winner, loser = rd.loser, amount = rd.amount, host = rd.host, mode = rd.mode, n = rd.n, w = {}, got = K.Now() }
     list[#list + 1] = mineIs
   end
   mineIs.w[voter] = mark
@@ -291,7 +294,7 @@ local function want(id, sender)
 end
 
 local function payload(id, rd)
-  return ("%s|%d|%d|%s|%s|%d|%s|-|%s"):format(id, rd.at or 0, rd.max or 0, rd.winner, rd.loser, rd.amount, rd.host or "?", rd.mode or "")
+  return ("%s|%d|%d|%s|%s|%d|%s|-|%s|%d"):format(id, rd.at or 0, rd.max or 0, rd.winner, rd.loser, rd.amount, rd.host or "?", rd.mode or "", rd.n or 0)
 end
 local function parse(s)
   local f = {}
@@ -299,7 +302,7 @@ local function parse(s)
   local amount = tonumber(f[6])
   if not f[1] or f[1] == "" or (f[4] or "") == "" or (f[5] or "") == "" or not amount then return nil end
   return f[1], { at = tonumber(f[2]) or 0, max = tonumber(f[3]) or 0, winner = f[4], loser = f[5], amount = amount, host = f[7],
-    mode = f[9] == "dr" and "dr" or nil }
+    mode = f[9] == "dr" and "dr" or nil, n = tonumber((f[10] or ""):match("^%d%d?$")) }        -- (n: how many real people rolled; an older Gamba says nothing)
 end
 
 --- A message about the board. True when it was one (older ones too: they are heard and nothing more).

@@ -294,6 +294,46 @@ end
 
 ST.Room = room_                       -- (the probe deck stages every size through it)
 
+-- THE LOOKS: everybody wears something else (by the place they sit at), nothing of it earned, nothing said to the group
+local function wearing()
+  local L, H, order = G.Looks, G.Titles, {}
+  for i, name in ipairs(G.Game.order) do order[name] = i end
+  lend(L, "Look", function(name, key)
+    local list, i = L.BY[key].list, order[name] or 1
+    if key == "head" then return list[i % 3 + 1] end
+    return list[(i + (key == "light" and 1 or 0)) % #list + 1]
+  end)
+  lend(H, "Shown", function(name) return H.LIST[(order[name] or 0) % 4] end)
+  lend(H, "ShownPercent", function(name) return (order[name] or 0) % 3 == 1 and 58 or nil end)
+end
+--- The round table with the looks on.
+function ST.Looks(n, rolled, mine, done)
+  local f, why = room_(n, rolled, mine, done)
+  if not f then return nil, why end
+  wearing()
+  G.Room.Paint()
+  return f
+end
+--- Your own page: a good part earned, the rest under way.
+function ST.LooksPage()
+  local f, why = room_(5, 4, 50)
+  if not f then return nil, why end
+  local L, H = G.Looks, G.Titles
+  local m = { people = {}, wears = { die = 4, light = 2, portal = 3, move = 2, head = 2 }, percent = true }
+  local have = { rounds = 40, nights = 9, people = 21, points = 31, payers = 11, hosted = 6, table = 14 }
+  lend(L, "Mine", function() return m end)
+  lend(L, "Have", function() return have end)
+  lend(L, "Tell", function() end)
+  lend(H, "Have", function() return have end)
+  lend(H, "Title", function() return H.LIST[1] end)
+  lend(H, "Shown", function() return m.title ~= false and H.LIST[1] or nil end)
+  lend(H, "Percent", function() return 58, 29, 21 end)
+  lend(H, "ShownPercent", function() return m.percent and 58 or nil end)
+  G.Room.tab = "LOOKS"
+  G.Room.Paint()
+  return f
+end
+
 -- THE DEATHROLL: a pretend duel, your turn; `how` = "watch" (two others play), "pick" (nobody picked yet), "won"
 local function duel(how)
   if inFight() then return nil, "in a fight" end
@@ -407,6 +447,12 @@ ST.SHOTS = {
       if f then react("Vex", "Pell") end
       return f, why
     end },
+  { id = "looks-table", title = "Your own die, light and crown",
+    caption = "Play with other people and you get things to wear at the table: painted dice, a light under your feet, a portal of your own, a title and a crown.",
+    files = { "Looks.lua", "Titles.lua", "Room.lua" }, wait = ST.WAIT + 0.5, Stage = function() return ST.Looks(10, 9, 58, true) end },
+  { id = "looks-page", title = "What you wear",
+    caption = "The Looks page: pick what you have, and see how far the next thing is. Gold never counts, only playing with others does.",
+    files = { "Looks.lua", "Titles.lua" }, wait = ST.WAIT + 0.5, Stage = function() return ST.LooksPage() end },
   { id = "deathroll", title = "Deathroll, face to face",
     caption = "Deathroll, one on one: face to face, the number to roll between you, every roll out of the last one. Whoever rolls the 1 pays.",
     files = { "Duel.lua", "Deathroll.lua" }, wait = ST.WAIT + 0.5, Stage = function() return duel() end },

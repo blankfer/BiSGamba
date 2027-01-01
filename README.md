@@ -142,6 +142,7 @@ A copy that was already installed keeps what it had.
 /bisgamba join         join / leave somebody else's table (types 1 / -1)
 /bisgamba roll         roll the right range
 /bisgamba small        one line for raid nights, and back
+/bisgamba looks        your die, light, portal, crown and title
 /bisgamba classic      the window from before, and back
 /bisgamba view [2d|3d]  2D or 3D portraits (the window from before)
 /bisgamba end          settle with the rolls in / close the table

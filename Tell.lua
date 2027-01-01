@@ -52,7 +52,7 @@ function S.Now()
     out.facts[#out.facts + 1] = { word = "Roll", value = "1-" .. Game.max }
     if out.ask == "invite" then out.words = Game.host == me() and "Your table is open" or K.Bare(Game.host) .. " opened a table" end
   else
-    out.facts = { { word = "You owe", value = { gold = sum(G.Ledger.Owes(me())) } }, { word = "You get", value = { gold = sum(G.Ledger.OwedTo(me())) } } }
+    out.facts = { { word = "You get", value = { gold = sum(G.Ledger.OwedTo(me())) } }, { word = "You owe", value = { gold = sum(G.Ledger.Owes(me())) } } }
   end
   return out
 end
@@ -128,6 +128,22 @@ function S.Duel()
   return out
 end
 
+--- What you wear (only where there is something to pick), the switches, and what is still to come, the nearest first.
+function S.Looks()
+  local L, out = G.Looks, {}
+  local have = L.Have()
+  for _, row in ipairs(L.ROWS) do
+    local c = {}
+    for i, o in ipairs(row.list) do if L.Owns(o, have) then c[#c + 1] = { i, o.word } end end
+    if #c > 1 then out[#out + 1] = { is = "choice", word = row.word, choices = c, get = function() return L.Wears(me(), row.key) end, set = function(i) L.Wear(row.key, i) end } end
+  end
+  for _, s in ipairs(L.SWITCHES) do out[#out + 1] = { is = "switch", word = s.word, what = s.tip, get = s.get, set = s.set } end
+  local left = L.Left()
+  if #left > 0 then out[#out + 1] = { is = "head", word = "Still to come", value = #left } end
+  for _, o in ipairs(left) do out[#out + 1] = { is = "line", word = o.word, note = o.kind or nil, value = o.short, why = o.full } end
+  return out
+end
+
 local function listed(page)                                -- a name on the board or in the debts opens to their page
   return function()
     local out = R.Things(page)
@@ -143,7 +159,7 @@ end
 
 S.PAGES = {
   { key = "TABLE", name = "Table", now = true, things = S.Table, under = function() return Game.Active() and (Game.host == me() and "your table" or K.Bare(Game.host) .. "'s table") or "high and low" end,
-    empty = function() return grouped() and "No table open" or "Join a group to play" end },
+    empty = function() return grouped() and "No table open" or "Everybody who types 1 stands here" end },
   { key = "DEATHROLL", name = "Deathroll", short = "Duel", things = S.Duel, under = "one against one", next = function() return nextOf("DEATHROLL") end, more = function() return moreOf("DEATHROLL") end,
     words = function() local w, c = R.StatusOf("DEATHROLL") return w ~= "" and w or nil, TONE[c or ""] end,
     facts = function()
@@ -157,6 +173,11 @@ S.PAGES = {
       local s = G.Stats()[me()] or {}
       local kind, len = G.Streak(me())
       return { { word = "You", value = { change = s.net or 0 } }, { word = "In a row", value = len and len > 1 and len .. (kind == "win" and " won" or " lost") or "-", tone = kind == "win" and "good" or "bad" }, { word = "Rounds", value = s.games or 0 } }
+    end },
+  { key = "LOOKS", name = "Looks", things = S.Looks, under = "what you wear at the table",
+    facts = function()
+      local h, t, pc = G.Looks.Have(), G.Titles.Title(me()), G.Titles.Percent(me())
+      return { { word = "Title", value = t and t.word or "-", tone = t and "wait" or "quiet" }, { word = "Days", value = h.nights }, { word = "People", value = h.people }, { word = "Won", value = pc and pc .. "%" or "-" } }
     end },
 }
 

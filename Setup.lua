@@ -49,6 +49,7 @@ function P.Groups()
         { "Last call", "How long people get to type 1", "step", function() return secs(db().lastCall or 10) end, function(d) Own.lastCall(R.mid((db().lastCall or 10) + d, 3, 30)) end },
         { "Wait after the last roll", "Before it says who won", "step", function() return secs(db().grace or 3) end, function(d) Own.grace(R.mid((db().grace or 3) + d, 0, 10)) end },
         { "Call the missing by itself", "Their names in chat, after this long", "step", function() return secs(db().remind or 0) end, function(d) Own.remind(R.mid((db().remind or 0) + d * 5, 0, 120)) end },
+        { "Other people's games", "Somebody runs one in chat without Gamba: it asks to show it", "on", function() return db().others ~= false end, Own.others },
         { "Write in chat", "Without it, people who do not have Gamba cannot play", "on", function() return db().announce ~= false end, Own.announce },
       } },
       { "SOUND", sound } },
@@ -190,11 +191,11 @@ function P.Toggle(want)
   if want == nil then want = not on end
   if want == on then return end
   if want then
-    P.back, P.small = R.tab ~= "OPTIONS" and R.tab or "TABLE", db().small
+    R.back, P.small = R.tabs and R.tabs[R.tab] and R.tab or R.back or "TABLE", db().small
     R.tab, P.at = "OPTIONS", 0
     if db().small then R.Small(false) else R.Show() end
   else
-    R.tab = P.back or "TABLE"
+    R.tab = R.back or "TABLE"
     if P.small then P.small = nil R.Small(true) else R.Paint() end
   end
 end
