@@ -81,6 +81,8 @@ end
 function Frame:SetFontObject(fo) if type(fo) == "table" and fo.size then self.size = fo.size end end
 -- the real client moves the frame; a no-op here left a moved button measured under its old parent
 function Frame:SetParent(p) self.parent = p end
+function Frame:CreateLine() return newFrame("Line", nil, self) end
+function Frame:CreateMaskTexture() return newFrame("MaskTexture", nil, self) end
 function Frame:CreateAnimationGroup() return newFrame("AnimationGroup", nil, self) end
 function Frame:CreateAnimation() return newFrame("Animation", nil, self) end
 function Frame:SetShown(v) self.shown = v and true or false end
@@ -454,7 +456,8 @@ assert(#TOC >= 2, "the TOC lists files")
 -- Deathroll.lua (16 Oct 2026) and Table.lua (20 Oct) build on BiSGamba.lua's kit, so they come straight after it
 -- DeckApp.lua (22 Nov 2026): the phone's app, after the table, before the API
 -- Studio.lua (12 Dec 2026): BiS Studio's shot list, after every window it stages, before the API that hands it out
-assert(TOC[#TOC - 5] == "BiSGamba.lua" and TOC[#TOC - 4] == "Deathroll.lua" and TOC[#TOC - 3] == "Table.lua"
+-- Room.lua (31 Dec 2026): the round table, in front of the window from before
+assert(TOC[#TOC - 6] == "BiSGamba.lua" and TOC[#TOC - 5] == "Deathroll.lua" and TOC[#TOC - 4] == "Table.lua" and TOC[#TOC - 3] == "Room.lua"
   and TOC[#TOC - 2] == "DeckApp.lua" and TOC[#TOC - 1] == "Studio.lua" and TOC[#TOC] == "API.lua",
   "BiSGamba.lua, then Deathroll.lua, Table.lua, DeckApp.lua and Studio.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
 for _, f in ipairs(TOC) do
@@ -501,7 +504,8 @@ do
 end
 
 -- a save from before dbver existed at all: every migration still has to run
-BiSGambaDB = { stats = { Oldtimer = 250 }, view = "table", autoJoin = true, wager = 100 }
+-- (classic: everything below this line tests the window from before; the round table has dev/room_tests.lua, run at the foot)
+BiSGambaDB = { classic = true, stats = { Oldtimer = 250 }, view = "table", autoJoin = true, wager = 100 }
 fire("ADDON_LOADED", "BiSGamba")
 fire("PLAYER_LOGIN")
 check(type(BiSGambaDB.stats.Oldtimer) == "table" and BiSGambaDB.stats.Oldtimer.net == 250,
@@ -3567,7 +3571,7 @@ end
 -- "everybody that already has the addons installed, I don't wanna change default settings that they have on".
 do
   local keep = BiSGambaDB
-  local function load(t) BiSGambaDB = t; fire("ADDON_LOADED", "BiSGamba") return BiSGambaDB end
+  local function load(t) if t then t.classic = true end BiSGambaDB = t; fire("ADDON_LOADED", "BiSGamba") return BiSGambaDB end
   -- (a) a brand-new install: nothing saved at all
   local f = load(nil)
   check(f.dbver == 9 and f.remind == 0, "new install: stamped dbver 9, no reminder by itself")
@@ -3966,6 +3970,10 @@ do
   BiSGambaDB.debts, BiSGambaDB.rounds = {}, {}
   G.Rebuild()
 end
+
+-- THE ROUND TABLE (Room.lua)
+assert(loadfile("dev/room_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, strip = strip, Frame = Frame, runTimers = runTimers,
+  rolled = rolled, group = group, newFrame = newFrame, fight = function(on) inCombat = on fire(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED") end })
 
 print(("%d checks, %d failed"):format(pass + fail, fail))
 os.exit(fail == 0 and 0 or 1)

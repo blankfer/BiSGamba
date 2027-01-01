@@ -1,5 +1,16 @@
 # BiS Gamba - Changelog
 
+## 3.0.0
+
+- **A new table.** Everybody in the round stands around one round table in 3D, looking at the middle. Your roll is a die on the felt in front of you: the best one gold, the worst one red, and the pile of gold in the middle grows with what the round is worth. When it is over, big words say who pays whom, and the gold slides to the winner once it is paid. It fits up to twenty people.
+- **More than twenty people turn into cards** by themselves: the best big on the left, the worst on the right, everybody else in order between them.
+- **One gold button is always your next step:** open a table, join, call the rolls, roll, pay, next round.
+- **Three short lines a round in chat.** The game opening, "roll now", and who owes whom how much. Every 1, every tie and whoever never rolled stay in chat too, because the chat is the record. Last call, a wrong roll and a 1 that came too late are only on the host's own window now.
+- **The host can call whoever has not rolled:** one button names them in one line, then rests ten seconds. Beside it, a button to end the round. The automatic reminder is off unless you set it.
+- **Small:** one line for raid nights, with the same gold button. `/bisgamba small`, or **Small** at the top of the table.
+- **The window from before is still there:** options, display, "the window from before", or `/bisgamba classic`.
+- **Fixed:** a tie that nobody rolled again could not be ended, and a team result did not say who never rolled.
+
 ## 2.1.1
 
 - **Names, rolls and moods never sit on each other** on the table any more.

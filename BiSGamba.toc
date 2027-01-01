@@ -3,7 +3,7 @@
 ## Category: |cffb980ffBiS>|rAddons
 ## Notes: Lightweight high/low gold gambling for raid nights - shared table, debt ledger, one-click payouts, leaderboard.
 ## Author: Kumlust
-## Version: 2.1.1
+## Version: 3.0.0
 ## SavedVariables: BiSGambaDB
 ## OptionalDeps: BiSTheme
 ## X-Curse-Project-ID: 1682133
@@ -11,17 +11,23 @@
 ## X-Category: Raid
 ## X-License: MIT
 
-# BiSKit 7: look talk rez - written by BiSTheme/dev/kit.py put, never by hand
+# BiSKit 7: look motion scene glass talk rez - written by BiSTheme/dev/kit.py put, never by hand
 Libs\BiSKit\Console.lua
+Libs\BiSKit\Motion.lua
+Libs\BiSKit\Scene.lua
 Libs\BiSKit\Options.lua
 Libs\BiSKit\Settings.lua
 Libs\BiSKit\Ask.lua
+Libs\BiSKit\Letters.lua
+Libs\BiSKit\DeckLook.lua
+Libs\BiSKit\Glass.lua
 Libs\BiSKit\LibBiSComm-1.0.lua
 Libs\BiSKit\RezComm-1.0.lua
 # BiSKit end
 BiSGamba.lua
 Deathroll.lua
 Table.lua
+Room.lua
 DeckApp.lua
 Studio.lua
 API.lua

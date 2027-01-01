@@ -5,6 +5,9 @@ Paste everything below the line into the project description, in the Markdown ed
 file and the live page together (Arn's rule); fixes stay in the changelog. House voice:
 `_bisdev/docs/voice.md`.
 
+Changed for 3.0.0 (31 Dec): "The table" rewritten for the round table, cards above twenty, three chat lines a
+round, the host's call button and the one-line form. NOT on the live page yet: it goes up with the release.
+
 Changed 10 Dec (no release; the phone app shipped in 2.1.0, 9 Dec): a new "On the phone" section after "Leaderboard" - the
 Gamba app on BiS>OS's phone (TABLE, 3D ROOM, BOARD, DEBTS, PAY, SETTINGS) and its home-screen card.
 
@@ -23,17 +26,19 @@ their settings.
 
 ## The table
 
-Type a roll range and hit **start**. The game goes up in raid chat, and people join by typing **1**, no addon needed, or with the **join** button. **last call** gives ten seconds, then the rolls start themselves. Nobody joins after seeing a roll land, and anyone called who doesn't roll forfeits. Highest wins, lowest pays the difference.
+Press **Open a table**, pick the gold, and the game goes up in raid chat as one line. People join by typing **1**, no addon needed, or with the **Join** button, which types the 1 for them. Once the rolls are called nobody can join, and anyone called who doesn't roll forfeits. Highest wins, lowest pays the difference.
 
-You stand big, in 3D, on the left, with your buttons under you: join, roll, leave, pay. Only the next one to press is lit. Everyone else sits on the right, as class portraits or 3D models. Anyone can host the next round, and the window hides itself in combat.
+Everybody stands around one round table in 3D. Your roll is a die on the felt in front of you: the best one gold, the worst one red, and the pile of gold in the middle grows with what the round is worth. It fits twenty people; a bigger raid turns into cards, best to worst.
+
+One gold button is always your next step: join, roll, pay. Three short lines a round go to chat, so the raid can read along without the addon and without being spammed. If you host, one button calls whoever has not rolled. **Small** folds it all into one line for raid nights, and the window hides itself in combat.
 
 ## The team game
 
-Press **team** and the number is the wager. It needs an even number of players, four or more. The sides are dealt at random and the wager is shared out: 100 between five a side is everyone `/roll 20`. A wager that won't split evenly gets an **audible**, moved to the nearest even split, and the table tells you. Each side's rolls are added up. A tie rolls again. Then each loser pays one winner.
+Pick **Teams** and the number is the wager. It needs an even number of players, four or more. The sides are dealt at random and the wager is shared out: 100 between five a side is everyone `/roll 20`. A wager that won't split evenly gets an **audible**, moved to the nearest even split, and the table tells you. Each side's rolls are added up. A tie rolls again. Then each loser pays one winner.
 
 ## Deathroll
 
-One on one, as a duel. You on the left, your opponent on the right, the rolls down the middle. Pick them from your party or raid, or type a guildmate's whole name, and type the gold: 500g starts at `/roll 500`. They accept or decline. Every roll is out of the last one, and whoever rolls a 1 pays. Tick **for fun** to roll without betting. Button bottom left on the table, or `/bisgamba dr <name>`.
+One on one, as a duel. You on the left, your opponent on the right, the rolls down the middle. Pick them from your party or raid, or type a guildmate's whole name, and type the gold: 500g starts at `/roll 500`. They accept or decline. Every roll is out of the last one, and whoever rolls a 1 pays. Tick **for fun** to roll without betting. Pick **One on one** when you open a table, or `/bisgamba dr <name>`.
 
 ## Who owes who
 
@@ -55,7 +60,7 @@ While a game runs, a card on the phone's home screen tells you when it's your tu
 
 Short sounds for last call, your turn to roll, wins and losses. With [FojjiCore](https://www.curseforge.com/wow/addons/fojjicore) installed, one of its voice packs speaks them instead. Never the raid-warning sound.
 
-The minimap button: left-click opens the table, right-click opens the options window (right-click again closes it), drag to move it. The options window is also behind the table's **options** button and `/bisgamba config`.
+The minimap button: left-click opens the table, right-click opens the options window (right-click again closes it), drag to move it. The options window is also behind the table's **Options** button and `/bisgamba config`.
 
 Every setting is in the game's own options too: Esc > Options > AddOns > **BiS>** > BiS> Gamba is a full-page dashboard, with the sections down the left (table, timing, ledger, deathroll, team game, sound, display, gamba) and each one's settings big and readable on the right.
 

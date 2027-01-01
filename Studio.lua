@@ -209,6 +209,11 @@ end
 local function table_(kind, view, ledger)
   if inFight() then return nil, "in a fight" end
   local UI = G.UI
+  if G.Room and not ST.realRoom then                                 -- the window from before, for its own picture
+    ST.realRoom = { shown = G.Room.Shown() }
+    G.Room.Hide()
+    G.Room.lent = true
+  end
   UI:Build()
   if not UI.frame then return nil, "no window" end
   if not ST.realUI then
@@ -242,6 +247,55 @@ local function react(top, bottom)
   local b = bottom and seatOf(full(bottom))
   if t then UI:Emote(t, A.cheer, 8) end
   if b then UI:Emote(b, A.cry, 8) end
+end
+
+--- A whole raid at the table: you and n - 1 made-up people (Table.lua's pretend names), `rolled` of them with a die out.
+local CLASSES = { "WARRIOR", "PRIEST", "MAGE", "ROGUE", "DRUID", "HUNTER", "SHAMAN", "WARLOCK" }
+local RACES = { "Orc", "Scourge", "Troll", "Tauren" }
+function ST.Crowd(n, rolled, mine)
+  local players, order = {}, {}
+  local you = mePerson()
+  you.roll = mine
+  players[you.name], order[1] = you, you.name
+  local names = G.Table.DEMO_NAMES
+  for i = 1, n - 1 do
+    local name = names[(i - 1) % #names + 1] .. (i > #names and " Emberfall" or "")
+    players[name] = { name = name, class = CLASSES[(i * 3) % #CLASSES + 1], race = RACES[i % #RACES + 1], sex = i % 3 == 0 and 3 or 2,
+      roll = i <= rolled and (i * 37) % 97 + 2 or nil }
+    order[#order + 1] = name
+  end
+  return players, order
+end
+
+--- The round table with a crowd at it: `done` = the round is over and not paid yet.
+local function room_(n, rolled, mine, done)
+  if inFight() then return nil, "in a fight" end
+  local R, Game = G.Room, G.Game
+  if not (R and R.Build()) then return nil, "no round table" end
+  if not ST.realRoom then
+    ST.realRoom = { shown = R.Shown(), could = R.could, picking = R.picking, tab = R.tab, small = K.DB().small, place = true }
+  end
+  K.DB().small = nil
+  local fields = ST.Round("room")
+  fields.players, fields.order = ST.Crowd(n, rolled, mine)
+  lendBooks("3d")
+  lendGame(fields)
+  lend(R, "On", function() return true end)
+  lend(R, "Debt", function(a, b) return done and a ~= b and { from = a, to = b, amount = Game.result.amount } or nil end)
+  if done then
+    local list = R.Rolled()
+    local top, low = list[1], list[#list]
+    Game.state, Game.high, Game.low = "DONE", top.roll, low.roll
+    Game.result = { winner = top.name, loser = low.name, amount = top.roll - low.roll }
+  end
+  R.could, R.picking, R.tab = true, nil, "TABLE"
+  R.Show()
+  if not R.f:IsShown() then return nil, "the table would not open" end
+  if done and Game.result then
+    R.Emote(Game.result.winner, G.ANIM.cheer, 8)
+    R.Emote(Game.result.loser, G.ANIM.cry, 8)
+  end
+  return R.f
 end
 
 -- THE DEATHROLL: a pretend duel, your turn
@@ -299,6 +353,15 @@ function ST.Clear()
     if u.shown then UI:Refresh() else UI.frame:Hide() end
   end
   ST.realUI = nil
+  local R, was = G.Room, ST.realRoom
+  if R and was then
+    R.lent = nil
+    R.could, R.picking = was.could, was.picking
+    R.tab = was.tab or R.tab
+    if was.small then K.DB().small = true end
+    if was.place then R.Hide() if was.shown then R.Show() end elseif was.shown then R.Show() end
+  end
+  ST.realRoom = nil
   local D, r = G.Deathroll, ST.realDR
   if D and r then
     D.game, D.pick, D.scroll = r.game, r.pick, r.scroll
@@ -312,6 +375,15 @@ function ST.Clear()
 end
 
 ST.SHOTS = {
+  { id = "round-20", title = "Twenty at the table",
+    caption = "A raid of twenty at the round table: every roll is a die on the felt, the best has gold light, the worst red, and the gold in the middle grows with the gap.",
+    files = { "Room.lua" }, wait = ST.WAIT + 0.5, Stage = function() return room_(20, 13, nil) end },
+  { id = "round-won", title = "Who pays whom",
+    caption = "The round is over: what it cost and who pays, in big gold words. The gold slides to the winner once it is paid.",
+    files = { "Room.lua" }, wait = ST.WAIT + 0.5, Stage = function() return room_(10, 9, 58, true) end },
+  { id = "cards-40", title = "Forty people: cards",
+    caption = "More than twenty people turn into cards: the best big on the left, the worst on the right, everybody else in order between them.",
+    files = { "Room.lua" }, wait = ST.WAIT, Stage = function() return room_(40, 31, nil) end },
   { id = "table", title = "The table: a round of high/low",
     caption = "A round of high/low: you stand big on the left, everyone else at the table in 3D with their rolls. Only the button you need next is lit.",
     files = { "BiSGamba.lua" }, wait = ST.WAIT,

@@ -545,7 +545,7 @@ end
 
 --- A word for the host alone: it jumps into the window's own line and never reaches the raid.
 local function Aside(text)
-  if G.UI and G.UI.Event then G.UI:Event(text, "warn") end
+  if G.UI and G.UI.Event then G.UI:Event(text, "warn", true) end
 end
 
 ----------------------------------------------------------------------------
@@ -2386,7 +2386,7 @@ function Trade.OnComplete()
       Ledger.Announce(who, me, paid, "T")
       local left = FindDebt(who, me)
       Print(("%s paid you %s%s"):format(who, Gold(paid), left and (", they still owe " .. Gold(left.amount)) or " - square"))
-      UI:Event(Bare(who) .. " paid " .. Gold(paid), "good")
+      UI:Event(Bare(who) .. " paid " .. Gold(paid), "good", true)
     end
   end
   Trade.pending = nil
@@ -2569,6 +2569,7 @@ G.Kit = {
   DB = function() return db end,
   -- the 3D duel (17 Oct 2026): who is who in the group, and the table's own reactions
   UnitFor = UnitFor, GroupUnits = GroupUnits, ANIM = ANIM, WISP = WISP,
+  TradePartner = TradePartner, ClassRGB = function(c) return T.classRGB(c or "") end,
 }
 
 -- THE STAND-INS BY DISPLAY ID (19 Oct 2026). The NPC table above asked for creatures by npc id, and two
@@ -3371,12 +3372,7 @@ function UI:Build()
     x:SetPoint("RIGHT")
     x.tip = "Mark this one paid (everyone with the addon hears)"
     x:SetScript("OnClick", function()
-      local d = row.debt
-      if not d then return end
-      Ledger.Announce(d.from, d.to, d.amount)
-      Ledger.Clear(d.from, d.to)
-      Print(d.from .. " -> " .. d.to .. " marked paid")
-      UI:Refresh()
+      if row.debt then UI.MarkPaid(row.debt) end
     end)
     row.paid = x
     -- the "N debts between others" line opens and closes the rest
@@ -3985,6 +3981,14 @@ function UI:DebtLines()
   return lines
 end
 
+--- Taken off the list by hand; everybody with the addon hears it.
+function UI.MarkPaid(d)
+  Ledger.Announce(d.from, d.to, d.amount)
+  Ledger.Clear(d.from, d.to)
+  Print(d.from .. " -> " .. d.to .. " marked paid")
+  UI:Refresh()
+end
+
 function UI:RefreshDebts()
   local dp = self.debtPanel
   if not dp:IsShown() then return end
@@ -4401,6 +4405,8 @@ function UI:OptionSections()
     } },
     { title = "sound", rows = sound },
     { title = "display", rows = {
+      { kind = "toggle", label = "the window from before",
+        get = function() return db.classic == true end, set = function(_, on) Own.classic(on) end },
       { kind = "seg", label = "portraits", values = { "2d", "3d" },
         get = function() return View() end, set = function(_, v) Own.view(v) end },
       { kind = "step", label = "window scale", min = 50, max = 200, step = 5,
@@ -4641,7 +4647,7 @@ end
 G.SHORT = {
   hid = "hidden", tbl = "table", nag = "nudge", rmnd = "remind", aj = "autojoin", copy = "autocopy",
   tell = "whisper", who = "users", hush = "quiet", size = "scale", snd = "sound", vox = "voice", pop = "popup",
-  nvr = "neveropen", cmbt = "combat", mini = "minimap", tdbg = "tradedebug", fix = "fixtrade",
+  cls = "classic", sml = "small", nvr = "neveropen", cmbt = "combat", mini = "minimap", tdbg = "tradedebug", fix = "fixtrade",
   take = "adopt", scp = "scope", wipe = "wipestats", rnds = "rounds", rbld = "rebuild", hist = "history",
 }
 -- NO SHORT WORD, ON PURPOSE: these destroy at once, with no question asked - a three-letter slip must not wipe the
@@ -4691,6 +4697,7 @@ local function Help()
     "/bisgamba whisper (tell)  toggle whispering the balance to people without the addon",
     "/bisgamba users (who)  who else you have seen running BiS Gamba",
     "/bisgamba autocopy (copy) toggle selecting the amount for you when a trade opens",
+    "/bisgamba small (sml)  one line for raid nights, and back   |   classic (cls)  the window from before",
     "/bisgamba scale (size) X | zoom X | npc Race 2|3 id",
     "/bisgamba minimap (mini) | fixtrade (fix) | tradedebug (tdbg) | reset",
   }
@@ -4724,6 +4731,12 @@ local function Slash(msg)
     local v = rest:lower()
     if v ~= "2d" and v ~= "3d" and v ~= "table" then v = (View() == "2d") and "3d" or "2d" end
     db.view = v; Print("view: " .. v); UI:Refresh()
+  elseif cmd == "classic" and G.Room then
+    Own.classic(not db.classic)
+    Print(db.classic and "the window from before" or "the round table")
+  elseif cmd == "small" and G.Room then
+    if db.classic then Own.classic(false) end
+    G.Room.Small(not db.small)
   elseif cmd == "table" and G.Table then
     -- THE TABLE VIEW (Table.lua): /bisgamba table, table big, table demo [n | round | off]
     local sub, arg = rest:match("^(%S*)%s*(.-)$")
