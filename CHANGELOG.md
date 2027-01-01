@@ -1,5 +1,10 @@
 # BiS Gamba - Changelog
 
+## 2.1.1
+
+- **Names, rolls and moods never sit on each other** on the table any more.
+- **Carries the newest BiS library**, the same one BiS>OS and BiS Healing bring. Whichever BiS addon has the newest copy, all of them use it.
+
 ## 2.1.0
 
 - **Gamba on the phone:** with BiS Tools' phone, a Gamba app with four tabs: TABLE (the game in progress, class colours and circles, won/lost under each name), BOARD, DEBTS and SETTINGS, plus a live card while a game runs.
