@@ -1,7 +1,7 @@
 ## Interface: 20506, 16001
 ## Title: |cffb980ffBiS>|rGamba
 ## Category: |cffb980ffBiS>|rAddons
-## Notes: Lightweight high/low gold gambling for raid nights - shared table, debt ledger, one-click payouts, leaderboard.
+## Notes: Lightweight Hi-Lo and Lo-Hi gold gambling for raid nights - shared table, debt ledger, one-click payouts, leaderboard.
 ## Author: Kumlust
 ## Version: 3.0.0
 ## SavedVariables: BiSGambaDB

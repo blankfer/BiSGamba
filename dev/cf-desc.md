@@ -26,15 +26,11 @@ their settings.
 
 ## The table
 
-Press **Open a table**, pick the gold, and the game goes up in raid chat as one line. People join by typing **1**, no addon needed, or with the **Join** button, which types the 1 for them. Once the rolls are called nobody can join, and anyone called who doesn't roll forfeits. Highest wins, lowest pays the difference.
+Press **Open a table**, pick the gold, and the game goes up in raid chat as one line. People join by typing **1**, no addon needed, or with the **Join** button, which types the 1 for them. Once the rolls are called nobody can join, and anyone called who doesn't roll forfeits. In **Hi-Lo** the highest wins and the lowest pays, in **Lo-Hi** the other way round. Whoever pays, pays the difference.
 
 Everybody stands around one round table in 3D. Your roll is a die on the felt in front of you: the best one gold, the worst one red, and the pile of gold in the middle grows with what the round is worth. It fits twenty people; a bigger raid turns into cards, best to worst.
 
 One gold button is always your next step: join, roll, pay. Three short lines a round go to chat, so the raid can read along without the addon and without being spammed. If you host, one button calls whoever has not rolled. **Small** folds it all into one line for raid nights, and the window hides itself in combat.
-
-## The team game
-
-Pick **Teams** and the number is the wager. It needs an even number of players, four or more. The sides are dealt at random and the wager is shared out: 100 between five a side is everyone `/roll 20`. A wager that won't split evenly gets an **audible**, moved to the nearest even split, and the table tells you. Each side's rolls are added up. A tie rolls again. Then each loser pays one winner.
 
 ## Deathroll
 
@@ -62,7 +58,7 @@ Short sounds for last call, your turn to roll, wins and losses. With [FojjiCore]
 
 The minimap button: left-click opens the table, right-click opens the options window (right-click again closes it), drag to move it. The options window is also behind the table's **Options** button and `/bisgamba config`.
 
-Every setting is in the game's own options too: Esc > Options > AddOns > **BiS>** > BiS> Gamba is a full-page dashboard, with the sections down the left (table, timing, ledger, deathroll, team game, sound, display, gamba) and each one's settings big and readable on the right.
+Every setting is in the game's own options too: Esc > Options > AddOns > **BiS>** > BiS> Gamba is a full-page dashboard, with the sections down the left (table, timing, ledger, deathroll, sound, display, gamba) and each one's settings big and readable on the right.
 
 A new install starts quiet: the table, hosting a game and the results in group chat work from the first minute, and the sounds, the window popping up when someone else deals, and the "you owe me" whispers on a trade wait until you switch them on. If you already had BiS Gamba, nothing changes for you: your settings stay as you had them.
 

@@ -62,10 +62,11 @@
 --   UnregisterCallback(owner, event) -> true.
 --   "BiSGamba_RoundEnded": a round was settled and is new to this client (hosted here, or watched
 --     at somebody else's table). payload = { id =, winner =, loser =, amount =, high = (the winning
---     roll), low = (the paying roll), max =, host =, at = } - a copy for each listener.
+--     roll), low = (the paying roll), max =, host =, at =, kind = "hilo" | "lohi" (the lowest roll wins; since
+--     version 3; a deathroll has mode = "dr" instead) } - a copy for each listener.
 --------------------------------------------------------------------------------
 
-local API = { major = 1, version = 2 }
+local API = { major = 1, version = 3 }
 BiSGambaAPI = API
 
 local function Gamba()

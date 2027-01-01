@@ -4,7 +4,8 @@ local G, check, said, fire, strip, Frame = X.G, X.check, X.said, X.fire, X.strip
 local R, Game = G.Room, G.Game
 
 -- A MODELSCENE AS FOREVER HAS IT: the lens half of what was asked, its pitch turned the other way, its own units (half ours)
-local actors = {}
+local actors, TALL = {}, {}
+for race, two in pairs(G.DISPLAY) do for sex, id in pairs(two) do TALL["display:" .. id] = ({ Tauren = sex == 2 and 3.43 or 2.9, Troll = 2.79, Scourge = 2.04 })[race] or 2.3 end end
 function Frame:SetCameraFieldOfView(v) self.fov = v * 0.5 end
 function Frame:SetCameraPosition(x, y, z) self.cam = { x, y, z } end
 function Frame:SetCameraOrientationByYawPitchRoll(_, p) self.pitch = -p end
@@ -28,7 +29,12 @@ function Frame:CreateActor()
   function a:SetModelByCreatureDisplayID(d) assert(type(d) == "number", "a display id") self.look = "display:" .. d self.dressed = self.dressed + 1 end
   function a:SetPosition(x, y, z) self.x, self.y = x, y end
   function a:SetYaw(v) self.yaw = v end
-  function a:SetScale() end
+  function a:SetScale(v) self.scale = v end
+  -- as big as the client really says (measured live 31 Dec 2026): a bull Tauren 3.43 yards
+  function a:GetActiveBoundingBox()
+    local z = not self.look and 0 or self.look:find("^unit") and 2.08 or TALL[self.look] or 2.3
+    return -0.5, -0.5, 0, 0.5, 0.5, z
+  end
   function a:SetAnimation(v) self.anims[#self.anims + 1] = v self.anim = v end
   actors[#actors + 1] = a
   return a
@@ -73,7 +79,7 @@ R.box:SetText("250") R.box.scripts.OnEditFocusLost(R.box)
 check(BiSGambaDB.wager == 250, "any other number, typed")
 R.bets.keys[2].scripts.OnClick()
 R.go.scripts.OnClick(R.go)
-check(Game.state == "JOIN" and said[#said - 1] == "RAID: Gamba 100g, high/low: type 1 to join" and saidLast() == "RAID: 1", "opened: the line and the host's own 1, both in the chat")
+check(Game.state == "JOIN" and said[#said - 1] == "RAID: Gamba 100g, Hi-Lo: type 1 to join" and saidLast() == "RAID: 1", "opened: the line and the host's own 1, both in the chat")
 check(not R.bets:IsShown() and R.go.said == "Call the rolls" and R.go.fn == nil, "alone: the rolls cannot be called yet")
 check(R.sc and R.Actor("Kumlust") and R.Actor("Kumlust").look == "unit:player", "you stand there, your own body: " .. tostring(R.Actor("Kumlust") and R.Actor("Kumlust").look))
 
@@ -81,7 +87,12 @@ check(R.sc and R.Actor("Kumlust") and R.Actor("Kumlust").look == "unit:player", 
 fire("CHAT_MSG_RAID", "1", "Dps2") fire("CHAT_MSG_RAID", "1", "Kumsecration") fire("CHAT_MSG_RAID", "1", "Dps1")
 check(R.Actor("Kumsecration").look == "display:3434", "out of sight: a townsperson of their race")
 check(R.status.text_ == "4 in" and R.go.fn ~= nil, "4 in, and the rolls can be called: " .. tostring(R.status.text_))
+local function gates() local n = 0 for _, g in ipairs(R.gates) do if g.of then n = n + 1 end end return n end
+check(gates() >= 3 and R.Actor("Dps1").alpha == 0, "three came while you look: three portals, nobody out of them yet - " .. gates())
+tick(0.7)
+check(R.gates[1]:IsShown() and R.Actor("Dps1").alpha > 0, "half way: the portal is open and they step out")
 tick(1)
+check(gates() == 0 and not R.gates[1]:IsShown() and R.Actor("Dps1").alpha == 1, "the portals are shut, everybody is there")
 for _, p in ipairs(R.People()) do
   local a, s = R.Actor(p.name), R.spots[p.name]
   check(math.abs(a.x - s.x) < 0.01 and math.abs(a.y - s.y) < 0.01, p.name .. " stands at their own place once everybody made room")
@@ -186,7 +197,10 @@ for _, n in ipairs({ 2, 5, 6, 10, 11, 20 }) do
   local bad, m = nil, R.m
   for i, p in ipairs(R.People()) do
     local s = R.spots[p.name]
-    local hx, hy = R.At(s.x, s.y, 2.5)
+    local a = R.Actor(p.name)
+    if a.rmHigh > R.MOST + 0.01 or (a.scale or 1) > 1 then bad = p.name .. " is too tall: " .. a.rmHigh end
+    local hx, hy = R.At(s.x, s.y, a.rmHigh)
+    if math.sin(s.a) <= 0.25 then hy = hy - 15 end                  -- and the name over the head
     local fx, fy = R.At(s.x, s.y, 0)
     if hx < 12 or hx > 706 or hy < 0 or fy > 418 then bad = ("%s stands at %d,%d to %d"):format(p.name, hx, hy, fy) end
     local cx, cy = R.At(0, 0, R.TOP)

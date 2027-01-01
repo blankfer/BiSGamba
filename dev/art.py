@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""dev/art.py - paints the table's own pictures into Art/ (the felt table on its rug, the floor, a die, a coin, a glow).
+"""dev/art.py - paints the table's own pictures into Art/ (the felt table on its rug, the floor, a die, a coin, a glow, a portal).
     python dev/art.py            (needs Pillow and numpy; run again after a change, then restart the game: a new picture is not seen by /reload)"""
 import os
 import numpy as np
@@ -97,4 +97,25 @@ def small():
     save("glow", im)
 
 
-table(); floor(); small()
+
+def portal(n=256):
+    """What people step out of (Arn, 31 Dec 2026): a dark hole, blue light turning round its edge. Round, so it may spin."""
+    y, x = np.mgrid[0:n, 0:n]
+    x, y = (x + .5) / n * 2 - 1, (y + .5) / n * 2 - 1
+    r, a = np.hypot(x, y), np.arctan2(y, x)
+    arms = .5 + .5 * np.sin(3 * a + 9 * r)                     # the light is drawn inward in three arms
+    thin = .5 + .5 * np.sin(7 * a - 15 * r + 1.3)
+    edge = .80 + .035 * np.sin(5 * a + 1) + .025 * np.sin(9 * a)
+    ring = np.exp(-((r - edge) / .055) ** 2)
+    haze = np.exp(-(np.maximum(r - edge, 0) / .085) ** 2) * (r > edge) + (r <= edge)
+    light = np.clip(ring * (.75 + .5 * thin) + np.clip(r / .8, 0, 1) ** 2.2 * (r < edge) * (.75 * arms + .25 * thin), 0, 1)
+    dark, blue, white = hexa("070a1e"), hexa("3f6bff"), hexa("d5e6ff")
+    rgb = dark + (blue - dark) * np.clip(light * 1.5, 0, 1)[..., None]
+    rgb = rgb + (white - rgb) * (np.clip(light - .62, 0, 1) * 1.9)[..., None]
+    im = np.ones((n, n, 4))
+    im[..., :3] = rgb
+    im[..., 3] = np.clip(np.where(r <= edge, 1, haze * .8), 0, 1) * np.clip((1 - r) / .06, 0, 1)
+    save("portal", im)
+
+
+table(); floor(); small(); portal()

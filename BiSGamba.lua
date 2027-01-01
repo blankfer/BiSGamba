@@ -112,7 +112,7 @@ local WISP = 10045
 local ANIM = {
   stand = 0, talk = 60, exclaim = 64, question = 65, bow = 66, wave = 67, cheer = 68,
   dance = 69, laugh = 70, kneel = 75, cry = 77, chicken = 78, beg = 79, applaud = 80,
-  shout = 81, flex = 82, shy = 83, point = 84, salute = 113, roar = 74,
+  shout = 81, flex = 82, shy = 83, point = 84, salute = 113, roar = 74, walk = 4,
 }
 G.ANIM = ANIM   -- exposed so the harness can name the reactions
 -- how the people in between feel, from "nearly paid" to "nearly won"
@@ -903,7 +903,7 @@ G.Game = Game
 --- came too late, the ten seconds' warning - is for the host's own window (Aside), never for the raid.
 local function Opening()
   return ("Gamba %s%s, %s: type 1 to join"):format(Gold(Game.max), db.payDiff and "" or " flat",
-    Game.team and "teams" or "high/low")
+    Game.lohi and "Lo-Hi, lowest wins" or "Hi-Lo")
 end
 
 --- Names for a chat line, whole, and never more than the line can hold: the rest is a number.
@@ -954,9 +954,20 @@ local function Fresh(max)
   Game.tied, Game.result, Game.highName, Game.tieKind = nil, nil, nil, nil
   Game.high, Game.low = nil, nil
   Game.countdownEnd = nil
-  -- the team game (17 Oct 2026): who is on which side, in the order they were dealt, and the
-  -- wager the sides play for once the audible has evened it out
-  Game.teamOf, Game.teamList, Game.teamWager, Game.winTeam = {}, { A = {}, B = {} }, nil, nil
+end
+
+--- HI-LO OR LO-HI (Arn, 31 Dec 2026: "we take off teams" - "Hi-Lo  Lo-Hi"). Hi-Lo: the highest roll wins, the lowest
+--- pays. Lo-Hi (Game.lohi): the lowest wins, the highest pays. Every rule asks what a roll is WORTH, never the roll: a tie
+--- at the top, a tie at the bottom, who pays and how much are then the same rules in both. Somebody who never rolled
+--- stands at 0 and is worth nothing in both, so sitting out of a Lo-Hi round is no way to win it.
+--- Game.high / Game.low are the winner's and the payer's own rolls, in both kinds.
+function Game.Worth(roll)
+  if not roll or roll <= 0 then return roll and 0 or nil end
+  return Game.lohi and Game.max + 1 - roll or roll
+end
+--- What the round costs whoever pays: the gap, or the whole wager at a flat table.
+function Game.Cost(high, low)
+  return db.payDiff and Game.Worth(high) - Game.Worth(low) or Game.max
 end
 
 -- host side -------------------------------------------------------------------
@@ -988,7 +999,8 @@ function Game.Remove(name)
   UI:Refresh()
 end
 
-function Game.Open(max, team)
+--- `kind`: "lohi" = the lowest roll wins; anything else is Hi-Lo.
+function Game.Open(max, kind)
   if Game.Remote() then Warn(Game.host .. " is running the table") return end
   max = tonumber(max) or tonumber(db.wager) or 100
   max = math.max(2, math.min(MAX_ROLL, math.floor(max)))
@@ -997,10 +1009,8 @@ function Game.Open(max, team)
   Game.host = MyName()
   Game.state = "JOIN"
   Fresh(max)
-  -- A TEAM GAME (Arn, 17 Oct 2026): `max` is the wager; the sides and each player's roll are dealt
-  -- when the rolls are called (Game.Deal)
-  Game.team = team and true or false
-  Comm.Send("OPEN", max, Game.team and "T" or "-")
+  Game.lohi = kind == "lohi"
+  Comm.Send("OPEN", max, Game.lohi and "L" or "-")
   Sound.Play("open")
   Game.Add(MyName(), true)
   Say(Opening())
@@ -1038,81 +1048,18 @@ function Game.LastCall(secs)
   end)
 end
 
---- THE TEAM GAME'S DEAL (Arn, 17 Oct 2026: "open a team game, people join and only works if even
---- number of players play, the game auto randomizes them into teams, if wager 100 it tell them what
---- each team member has to roll, so 10 players 5 each side each rolls 20 it adds it up and losing
---- team pays winning team"; "each loser pays one winner"; "both teams roll again"; and of a wager
---- that does not split: "it called an audible - wager lowered to 99 to split evenly").
---- Answers true when the sides are dealt; the table's roll range becomes each player's share.
---- Each player's roll when `wager` is shared `half` ways: the nearest even split, up or down; exactly
---- as close either way, up.
-function Game.Split(wager, half)
-  local per = math.floor(wager / half)
-  if wager % half ~= 0 and (wager - per * half) >= ((per + 1) * half - wager) then per = per + 1 end
-  return per
-end
-
-function Game.Deal()
-  local n = #Game.order
-  if n < 4 or n % 2 == 1 then
-    Warn(("a team game needs an even number of players, 4 or more - %d in"):format(n))
-    return false
-  end
-  local half = n / 2
-  -- THE NEAREST EVEN SPLIT, UP OR DOWN (Arn: "it round up or down on what ever the wager is divisible
-  -- evenly so 3 each side 100 wont go up to 101"): 100 three ways is 99, not 102. Exactly as close
-  -- either way, it goes UP ("what ever is closer ... if it goes higher than lower is chooses")
-  local per = Game.Split(Game.max, half)
-  if per < 2 then Warn(("/roll %d is too little to share between %d a side"):format(Game.max, half)) return false end
-  local wager = per * half
-  -- shuffled, then dealt down the middle
-  local deck = {}
-  for i, name in ipairs(Game.order) do deck[i] = name end
-  for i = #deck, 2, -1 do
-    local j = math.random(i)
-    deck[i], deck[j] = deck[j], deck[i]
-  end
-  Game.teamOf, Game.teamList = {}, { A = {}, B = {} }
-  for i, name in ipairs(deck) do
-    local side = i <= half and "A" or "B"
-    Game.teamOf[name] = side
-    local l = Game.teamList[side]
-    l[#l + 1] = name
-  end
-  Game.teamWager, Game.max = wager, per
-  Comm.Send("TEAMS", per, wager)
-  for _, side in ipairs({ "A", "B" }) do
-    for _, name in ipairs(Game.teamList[side]) do Comm.Send("TM", name, side) end
-  end
-  local function names(side)
-    local l = {}
-    for i, name in ipairs(Game.teamList[side]) do l[i] = Bare(name) end
-    local s = table.concat(l, ", ")
-    return #s > 100 and (s:sub(1, 97) .. "...") or s
-  end
-  Say(("Team A: %s"):format(names("A")))
-  Say(("Team B: %s"):format(names("B")))
-  UI:Progress("dealing the sides")
-  return true
-end
-
 function Game.StartRolls()
   if Game.state ~= "JOIN" or not Game.IsHost() then return end
   local n = #Game.order
-  local asked = Game.max
-  if Game.team then
-    if not Game.Deal() then return end
-  elseif n < 2 and not db.autoJoin then Warn("need at least two people at the table") return end
+  if n < 2 and not db.autoJoin then Warn("need at least two people at the table") return end
   Game.countdownEnd = nil
   Game.state = "ROLL"
   latecomers = {}
   Comm.Send("GO")
   -- if I'm a roller, the "you" cue fires when my button lights - don't double up
   if not Game.CanRoll() then Sound.Play("go") end
-  -- this line shuts the door: a 1 typed under it does not count, and anybody can scroll up and see that.
-  -- A wager that did not split evenly is changed here, so it is said here (the audible)
-  Say(("%d in%s: /roll %d now"):format(n, Game.team and Game.teamWager ~= asked
-    and (", %s so it splits evenly"):format(Gold(Game.teamWager)) or "", Game.max))
+  -- this line shuts the door: a 1 typed under it does not count, and anybody can scroll up and see that
+  Say(("%d in: /roll %d now"):format(n, Game.max))
   Game.calledAt = nil
   nudged = {}
   Game.Remind()
@@ -1257,15 +1204,16 @@ function Game.OnRoll(name, roll, lo, hi)
   end
 end
 
+--- The best first: the highest roll in Hi-Lo, the lowest in Lo-Hi; whoever never rolled last in both.
 local function Sorted(field)
-  local list = {}
+  local list, worth = {}, Game.Worth
   for _, name in ipairs(Game.order) do
     local p = Game.players[name]
     if p[field] then list[#list + 1] = p end
   end
   table.sort(list, function(a, b)
     if a[field] == b[field] then return a.name < b.name end
-    return a[field] > b[field]
+    return worth(a[field]) > worth(b[field])
   end)
   return list
 end
@@ -1310,7 +1258,6 @@ function Game.Check(force)
       list = Sorted("roll")
     end
     if #list < 2 then Warn("not enough rolls to settle"); Game.state = "DONE"; Comm.Send("CLOSE"); UI:Refresh(); return end
-    if Game.team then return Game.SettleTeams(forfeiters) end
     local high, low = list[1].roll, list[#list].roll
     local highs, lows = {}, {}
     for _, p in ipairs(list) do
@@ -1346,7 +1293,7 @@ function Game.Check(force)
       if p and p.tieRoll then list[#list + 1] = p end
     end
     if #list < 2 then Warn("tiebreak needs two rolls"); Game.state = "DONE"; Comm.Send("CLOSE"); UI:Refresh(); return end
-    table.sort(list, function(a, b) if a.tieRoll == b.tieRoll then return a.name < b.name end return a.tieRoll > b.tieRoll end)
+    table.sort(list, function(a, b) if a.tieRoll == b.tieRoll then return a.name < b.name end return Game.Worth(a.tieRoll) > Game.Worth(b.tieRoll) end)
     local want = (Game.tieKind == "high") and list[1] or list[#list]
     local same = {}
     for _, p in ipairs(list) do if p.tieRoll == want.tieRoll then same[#same + 1] = p.name end end
@@ -1461,13 +1408,13 @@ local function Book(id, winner, loser, amount, guild)
   -- only a round new to this client is told, never the duplicate skipped above
   if G.Fire then
     pcall(G.Fire, "BiSGamba_RoundEnded", { id = id, winner = winner, loser = loser, amount = amount,
-      high = Game.high, low = Game.low, max = Game.max, host = Game.host, at = Now() })
+      high = Game.high, low = Game.low, max = Game.max, host = Game.host, at = Now(), kind = Game.lohi and "lohi" or "hilo" })
   end
 end
 
 function Game.Settle(winner, loser)
   if not winner or not loser then Game.state = "DONE"; Comm.Send("CLOSE"); UI:Refresh(); return end
-  local amount = db.payDiff and (Game.high - Game.low) or Game.max
+  local amount = Game.Cost(Game.high, Game.low)
   local id = NextRoundID()
   local guild = GuildFor(winner, loser)
   Comm.Send("DONE", winner, loser, amount, Game.high, Game.low, id, guild or "-")
@@ -1482,55 +1429,6 @@ function Game.Settle(winner, loser)
   else UI:Event(Bare(winner) .. " beat " .. Bare(loser), "ink2") end
   local owes = Ledger.Net(loser)
   if owes > amount then Print(("%s now owes %s total"):format(loser, Gold(owes))) end
-end
-
---- A side's total: every roll on it added up (a forfeit counts 0).
-function Game.TeamSum(side)
-  local s = 0
-  for _, name in ipairs((Game.teamList and Game.teamList[side]) or {}) do
-    local p = Game.players[name]
-    s = s + ((p and p.roll) or 0)
-  end
-  return s
-end
-
---- What each loser pays their winner: the gap shared out, or each player's share of the wager.
-function Game.TeamAmount(sW, sL)
-  local half = #(Game.teamList.A or {})
-  if half < 1 then return nil end
-  if db.payDiff then return math.max(1, math.floor((sW - sL) / half)) end
-  return Game.max
-end
-
---- Everybody rolled: the bigger total wins; a tie rolls again; then each loser pays one winner.
-function Game.SettleTeams(absent)
-  local sA, sB = Game.TeamSum("A"), Game.TeamSum("B")
-  if sA == sB then return Game.Redo(("the teams tied at %d"):format(sA)) end
-  local W, L = (sA > sB) and "A" or "B", (sA > sB) and "B" or "A"
-  local sW, sL = math.max(sA, sB), math.min(sA, sB)
-  local amount = Game.TeamAmount(sW, sL)
-  Game.winTeam, Game.high, Game.low = W, sW, sL
-  Say(("Team %s %d, team %s %d%s: each loser owes %s"):format(W, sW, L, sL,
-    absent and #absent > 0 and (" (%s never rolled)"):format(Names(absent)) or "", Gold(amount)))
-  local pairs_ = {}
-  for i, w in ipairs(Game.teamList[W]) do
-    local l = Game.teamList[L][i]
-    if l then
-      local id = NextRoundID()
-      local guild = GuildFor(w, l)
-      Comm.Send("TDONE", w, l, amount, sW, sL, id, guild or "-")
-      Book(id, w, l, amount, guild)
-      pairs_[#pairs_ + 1] = ("%s to %s"):format(Bare(l), Bare(w))
-    end
-  end
-  local s = table.concat(pairs_, ", ")
-  Say(("Who pays: %s"):format(#s > 200 and (s:sub(1, 197) .. "...") or s))
-  local me = MyName()
-  local mine = Game.teamOf[me]
-  UI:Progress("adding up the sides", 1)
-  if mine == W then UI:Event("your team wins - " .. Gold(amount) .. " to you", "good")
-  elseif mine == L then UI:Event("your team lost - you pay " .. Gold(amount), "warn") end
-  UI:OnResult(nil, nil)
 end
 
 function Game.End()
@@ -1826,15 +1724,8 @@ end
 function Game.Replay(who)
   if not Game.IsHost() or not Game.Active() then return end
   local function send(...) Comm.SendTo(who, ...) end
-  -- a team table opens at its wager; once dealt, the sides follow the seats
-  send("OPEN", Game.team and (Game.teamWager or Game.max) or Game.max, Game.team and "T" or "-")
+  send("OPEN", Game.max, Game.lohi and "L" or "-")
   for _, name in ipairs(Game.order) do send("JOIN", name) end
-  if Game.team and Game.teamWager and (Game.state == "ROLL" or Game.state == "TIE") then
-    send("TEAMS", Game.max, Game.teamWager)
-    for _, side in ipairs({ "A", "B" }) do
-      for _, name in ipairs(Game.teamList[side]) do send("TM", name, side) end
-    end
-  end
   if Game.state == "ROLL" or Game.state == "TIE" then
     send("GO")
     for _, name in ipairs(Game.order) do
@@ -1941,12 +1832,19 @@ function Game.OnComm(msg, sender)
     local max = tonumber(parts[2]) or 100
     if Game.host == sender and Game.Active() and Game.max == max then return end   -- a replay, we're already synced
     if Game.Remote() and Game.host ~= sender then Warn(sender .. " opened a table too - staying with " .. Game.host) return end
+    -- a team game, from a Gamba before 3.0.0: this one has none any more, so no table stands here for it
+    if parts[3] == "T" then
+      if Game.host == sender then Game.host, Game.state = nil, "IDLE" end
+      Print(sender .. " opened a team game: only the older Gamba plays those. You can still follow it in the chat")
+      UI:Refresh()
+      return
+    end
     Game.host = sender
     Game.state = "JOIN"
     Fresh(max)
-    Game.team = parts[3] == "T"
+    Game.lohi = parts[3] == "L"
     local hint = (db.neverOpen or db.autoOpen == false) and "  (/bisgamba to open the table)" or ""
-    Print(sender .. " opened a table: /roll " .. max .. hint)
+    Print(sender .. " opened a table: " .. (Game.lohi and "Lo-Hi" or "Hi-Lo") .. ", /roll " .. max .. hint)
     UI:Event(Bare(sender) .. " deals - /roll " .. max, "gold")
     Sound.Play("open")
     UI:AutoShow()
@@ -1970,40 +1868,6 @@ function Game.OnComm(msg, sender)
       Sound.Play("call")
       UI:Refresh()
     end
-  elseif op == "TEAMS" then
-    -- the host dealt the sides: each player's roll and the wager after any audible
-    local per, wager = tonumber(parts[2]), tonumber(parts[3])
-    if Game.team and Game.state == "JOIN" and per and wager and per >= 2 then
-      Game.max, Game.teamWager = per, wager
-      Game.teamOf, Game.teamList = {}, { A = {}, B = {} }
-      UI:Progress("dealing the sides")
-    end
-  elseif op == "TM" then
-    local side = parts[3]
-    if Game.team and name and Game.players[name] and (side == "A" or side == "B") and not Game.teamOf[name] then
-      Game.teamOf[name] = side
-      local l = Game.teamList[side]
-      l[#l + 1] = name
-      UI:Refresh()
-    end
-  elseif op == "TDONE" then
-    -- A TEAM RESULT is believed only if it follows from the rolls we watched: the two named are on
-    -- opposite sides, the totals are the sums of their sides' rolls, the winner's side is bigger,
-    -- and the amount is what those totals make. One message per pair.
-    local w, l, amount = parts[2], parts[3], tonumber(parts[4])
-    local sW, sL, id = tonumber(parts[5]), tonumber(parts[6]), parts[7]
-    local tW, tL = Game.teamOf[w or ""], Game.teamOf[l or ""]
-    local ok = Game.team and (Game.state == "ROLL" or Game.state == "DONE") and tW and tL and tW ~= tL
-      and sW and sL and sW > sL and Game.TeamSum(tW) == sW and Game.TeamSum(tL) == sL
-      and amount and amount == Game.TeamAmount(sW, sL) and amount <= MAX_ROLL
-      and (Game.state == "ROLL" or Game.winTeam == tW)
-    if not ok then return end
-    if Game.state == "ROLL" then UI:Progress("adding up the sides", 1) end   -- the first pair only
-    Game.winTeam, Game.high, Game.low = tW, sW, sL
-    local guild = parts[8]
-    if guild == "-" or guild == "" then guild = nil end
-    Book(id, w, l, amount, TrustedGuild(guild, sender))
-    UI:OnResult(nil, nil)
   elseif op == "GO" then
     if Game.state == "JOIN" then Game.state = "ROLL"; Game.countdownEnd = nil; if not Game.CanRoll() then Sound.Play("go") end; UI:Refresh() end
   elseif op == "REDO" then
@@ -2042,10 +1906,11 @@ function Game.OnComm(msg, sender)
     -- claims, and the sum has to follow from those rolls. Anything else is
     -- somebody trying to write a debt onto the ledger by hand.
     local pw, pl = Game.players[winner or ""], Game.players[loser or ""]
-    local expected = (high and low) and (db.payDiff and (high - low) or Game.max) or nil
+    local top, bottom = Game.Worth(high), Game.Worth(low)
+    local expected = (high and low) and Game.Cost(high, low) or nil
     local ok = (Game.state == "ROLL" or Game.state == "TIE")
       and winner and loser and winner ~= loser and amount and high and low
-      and pw and pl and pw.roll == high and pl.roll == low and high > low
+      and pw and pl and pw.roll == high and pl.roll == low and top > bottom
       and amount == expected and amount <= MAX_ROLL
     if not ok then
       Warn(("ignored a result from %s that does not match the rolls we saw"):format(sender))
@@ -3197,17 +3062,16 @@ function UI:Build()
   stop:SetScript("OnClick", function() if not stop.off then Game.End() end end)
   self.endBtn = stop
 
-  -- THE TEAM GAME (17 Oct 2026): open a table where the sides are dealt at random when the rolls are
-  -- called; the number in the box is the wager, shared out as each player's roll
-  local teamB = SmallButton(f, "team", 40)
-  teamB:SetPoint("LEFT", stop, "RIGHT", 10, 0)
-  teamB.tip = "Open a team game: an even number of players, random sides, the wager shared out as each player's roll, each loser pays one winner"
-  teamB:SetScript("OnClick", function()
+  -- LO-HI (31 Dec 2026): the other kind of table. The start button opens Hi-Lo
+  local lohiB = SmallButton(f, "lo-hi", 40)
+  lohiB:SetPoint("LEFT", stop, "RIGHT", 10, 0)
+  lohiB.tip = "Open a Lo-Hi table: the lowest roll wins, the highest pays"
+  lohiB:SetScript("OnClick", function()
     box:ClearFocus()
-    if teamB.off then return end
-    Game.Open(tonumber(box:GetText()), true)
+    if lohiB.off then return end
+    Game.Open(tonumber(box:GetText()), "lohi")
   end)
-  self.teamBtn = teamB
+  self.lohiBtn = lohiB
 
   -- YOUR BUTTONS, A COLUMN ON THE LEFT, IN THE ORDER A ROUND GOES (Arn, 17 Oct 2026: "the roll button
   -- on the left in the right order: join roll leave pay ... first if a table is opened join lights up,
@@ -3548,64 +3412,6 @@ local function GridLayout(self, n, minW)
   return w, (n == 0) and 44 or rows * CELL_H   -- empty is a short strip, not a full row
 end
 
--- THE TEAM VIEW (Arn, 17 Oct 2026: "if its a team game its make us all the same size on the left
--- people in the same team"): once the sides are dealt, your side on the left and theirs on the
--- right, every seat the same size, each side's total over it and VS between. Not playing: A left.
-local TEAM_COLS, TEAM_GAP, TEAM_HEAD = 5, 44, 18
-local function TeamLayout(self, minW)
-  local scene = self.scene
-  Extremes()
-  local mine = Game.teamOf[MyName()] or "A"
-  local theirs = mine == "A" and "B" or "A"
-  local L, R = Game.teamList[mine] or {}, Game.teamList[theirs] or {}
-  local cols = math.max(1, math.min(TEAM_COLS, math.max(#L, #R)))
-  local rows = math.max(math.ceil(#L / cols), math.ceil(#R / cols), 1)
-  local blockW = cols * CELL_W
-  local w = math.max(2 * blockW + TEAM_GAP + 2 * PAD, MIN_W - ACT_W, minW or 0)
-  local x0 = w / 2 - TEAM_GAP / 2 - blockW
-  local x1 = w / 2 + TEAM_GAP / 2
-  local base = scene:GetFrameLevel() + 2
-  local i = 0
-  local function place(list, x)
-    for k, name in ipairs(list) do
-      i = i + 1
-      local seat = self.seats[i]
-      if seat then
-        local r, col = math.floor((k - 1) / cols), (k - 1) % cols
-        seat.cell:SetSize(CELL_W, CELL_H)
-        seat.cell:ClearAllPoints()
-        seat.cell:SetPoint("TOPLEFT", scene, "TOPLEFT", x + col * CELL_W, -TEAM_HEAD - r * CELL_H)
-        seat.cell:SetFrameLevel(base)
-        SizeSeat(seat)
-        FillSeat(seat, Game.players[name])
-      end
-    end
-  end
-  place(L, x0)
-  place(R, x1)
-  for k = i + 1, #self.seats do FillSeat(self.seats[k], nil) end
-  -- the sides' totals over them, live, and VS between
-  if not self.teamHeads then
-    local function fs() local s = scene:CreateFontString(nil, "OVERLAY", "GameFontNormal") return s end
-    self.teamHeads = { L = fs(), R = fs(), vs = fs() }
-  end
-  local h = self.teamHeads
-  local function word(side, you)
-    local who = you and "your team" or ("team " .. side)
-    return ("%s  %d"):format(who, Game.TeamSum(side))
-  end
-  h.L:ClearAllPoints(); h.L:SetPoint("TOP", scene, "TOPLEFT", x0 + blockW / 2, 0)
-  h.R:ClearAllPoints(); h.R:SetPoint("TOP", scene, "TOPLEFT", x1 + blockW / 2, 0)
-  h.vs:ClearAllPoints(); h.vs:SetPoint("TOP", scene, "TOPLEFT", w / 2, -TEAM_HEAD - 20)
-  local playing = Game.teamOf[MyName()] ~= nil
-  local won = Game.winTeam
-  h.L:SetText(T.text(won and (won == mine and "good" or "warn") or (playing and "gold" or "ink"), word(mine, playing)))
-  h.R:SetText(T.text(won and (won == theirs and "good" or "warn") or "ink", word(theirs, false)))
-  h.vs:SetText(T.text("muted", "VS"))
-  for _, s in pairs(h) do s:Show() end
-  return w, TEAM_HEAD + rows * CELL_H
-end
-
 --- The people at the table who are not you, in seat order.
 --- Everyone drawn at the table now: the grid's seats, or the table view's people (Table.lua).
 function UI.Everyone()
@@ -3636,25 +3442,18 @@ function UI:FillMine()
   FillSeat(self.mySeat, p)
 end
 
---- The team view is on once a team game's sides are dealt.
-function UI.TeamView()
-  return Game.team and Game.teamList ~= nil and #(Game.teamList.A or {}) > 0
-end
-
 function UI:Layout()
   local n = math.min(#UI.Others(), COLS * MAX_ROWS)
   local tableView = View() == "table" and G.Table ~= nil
-  local teamView = UI.TeamView() and not tableView
   -- THE TABLE VIEW (Table.lua): no grid - everyone, you too, stands around the table; the grid's seats
-  -- empty, and your big seat steps aside as in the team view
+  -- empty, and your big seat steps aside
   if tableView then
     for _, seat in ipairs(self.seats) do FillSeat(seat, nil) end
   elseif G.Table then
     G.Table.Hide()
   end
-  -- in the team view you are a seat on your side like everyone else; the big seat steps aside and
-  -- your buttons move up into its place
-  if teamView or tableView then
+  -- around the table you stand like everyone else; the big seat steps aside and your buttons move up into its place
+  if tableView then
     if self.mySeat then self.mySeat.cell:Hide() end
     self.joinBtn:ClearAllPoints()
     self.joinBtn:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, -HEAD_H)
@@ -3662,10 +3461,9 @@ function UI:Layout()
     self:FillMine()
     self.joinBtn:ClearAllPoints()
     self.joinBtn:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, -(HEAD_H + ROLL_H + BIG_ART_H + 6 + TEXT_H + 4))
-    if self.teamHeads then for _, s in pairs(self.teamHeads) do s:Hide() end end
   end
   local layout = tableView and function(_, _, minW) return G.Table.Layout(self, minW) end
-    or teamView and function(_, _, minW) return TeamLayout(self, minW) end or GridLayout
+    or GridLayout
   local w, h = layout(self, n)
   self.scene:SetHeight(h)
   local dh = 0
@@ -3688,7 +3486,7 @@ function UI:Layout()
   -- four buttons; too narrow for its height, the seats get the extra width (and stay centred); too
   -- wide, the room goes at the bottom
   -- the left column: your big seat and two rows of buttons under it
-  local left = (teamView or tableView) and (2 * 28) or (ROLL_H + BIG_ART_H + 6 + TEXT_H + 4 + 2 * 28)
+  local left = tableView and (2 * 28) or (ROLL_H + BIG_ART_H + 6 + TEXT_H + 4 + 2 * 28)
   local content = math.max(h + dh + bh, left)
   local H = HEAD_H + content + PAD + 28
   local W = w + ACT_W
@@ -3699,17 +3497,13 @@ function UI:Layout()
     H = math.floor(W / RATIO + 0.5)
   end
   self.frame:SetSize(W, H)
-  if n == 0 and not teamView and not tableView then self.empty:Show() else self.empty:Hide() end
+  if n == 0 and not tableView then self.empty:Show() else self.empty:Hide() end
 end
 
---- Somebody sat down (Arn: "a new person joins, a small progress bar fast like 1 second, determining
---- team etc."): one second, their name, and at a team table whether it can be dealt yet.
+--- Somebody sat down (Arn: "a new person joins, a small progress bar fast like 1 second"): one second, their name.
 function UI:Seated(name)
   local n = #Game.order
   local what = ("%s joins · %d in"):format(Bare(name) or "?", n)
-  if Game.team then
-    what = what .. ((n >= 4 and n % 2 == 0) and " · even, ready to deal" or " · needs an even number, 4 or more")
-  end
   self:Progress(what, 1)
 end
 
@@ -3857,8 +3651,8 @@ function UI:Refresh()
   SetOff(self.callBtn, missing and rest and true or not missing and (not open or counting))
   SetHot(self.endBtn, running and (s == "ROLL" or s == "TIE"))
   SetOff(self.endBtn, not running)
-  SetHot(self.teamBtn, Game.team and Game.Active())
-  SetOff(self.teamBtn, not canOpen or Game.Active())
+  SetHot(self.lohiBtn, Game.lohi and Game.Active())
+  SetOff(self.lohiBtn, not canOpen or Game.Active())
   -- ONLY THE NEXT THING IS LIT (17 Oct 2026): a table open and you out - join; in - leave; your
   -- turn - roll; you lost - pay. The others are dim, in their places.
   local joinNow = s == "JOIN" and not seated
@@ -4093,8 +3887,9 @@ function UI:OnRoll(name, roll)
   local n = Game.max
   -- the whole table reacts to the extremes: a rolled 1 gets laughed at, a rolled
   -- max gets cheered. Everyone else at the table joins in.
-  if roll == 1 or roll == n then
-    local you, them = (roll == 1) and ANIM.cry or ANIM.flex, (roll == 1) and ANIM.laugh or ANIM.cheer
+  local worth = Game.Worth(roll)                         -- (Lo-Hi: the 1 is the best there is)
+  if worth == 1 or worth == n then
+    local you, them = (worth == 1) and ANIM.cry or ANIM.flex, (worth == 1) and ANIM.laugh or ANIM.cheer
     if seat then self:Emote(seat, you, 4) end
     for _, s in ipairs(UI.Everyone()) do
       if s.person and s ~= seat then self:Emote(s, them, 4) end
@@ -4103,8 +3898,8 @@ function UI:OnRoll(name, roll)
   end
   if not seat then return end
   -- otherwise just a quick reaction to your own number
-  if roll >= n * 0.9 then self:Emote(seat, ANIM.exclaim, 3)
-  elseif roll <= n * 0.1 then self:Emote(seat, ANIM.question, 3)
+  if worth >= n * 0.9 then self:Emote(seat, ANIM.exclaim, 3)
+  elseif worth <= n * 0.1 then self:Emote(seat, ANIM.question, 3)
   else self:Emote(seat, ANIM.talk, 2) end
 end
 
@@ -4202,42 +3997,14 @@ function UI:WalkTick(elapsed)
   if #self.walks == 0 and self.walker then self.walker:SetScript("OnUpdate", nil) end
 end
 
---- Everyone who pays walks to whoever they pay. A team game pairs them in turn order.
+--- Whoever pays walks to whoever they pay.
 function UI:PayWalks(winner, loser)
   local W = self.WALK
-  if Game.team and Game.winTeam then
-    local won, lost = {}, {}
-    for _, name in ipairs(Game.order) do
-      local s = SeatOf(name)
-      if s and Game.teamOf[name] then
-        if Game.teamOf[name] == Game.winTeam then won[#won + 1] = s else lost[#lost + 1] = s end
-      end
-    end
-    for k, s in ipairs(lost) do
-      if #won > 0 then self:PayWalk(s, won[(k - 1) % #won + 1], W.delay + (k - 1) * W.gap) end
-    end
-    return #lost
-  end
   return self:PayWalk(SeatOf(loser), SeatOf(winner), W.delay) and 1 or 0
 end
 
 -- the round is settled: everybody reacts by where they landed
 function UI:OnResult(winner, loser)
-  -- a team game: one side cheers, the other cries, all of them at once
-  if Game.team and Game.winTeam then
-    self:Refresh()
-    local me = MyName()
-    local mine = Game.teamOf[me]
-    Sound.Play(mine == Game.winTeam and "win" or mine and "lose" or "done")
-    for _, name in ipairs(Game.order) do
-      local seat = SeatOf(name)
-      if seat and Game.teamOf[name] then
-        self:Emote(seat, Game.teamOf[name] == Game.winTeam and ANIM.cheer or ANIM.cry, 8)
-      end
-    end
-    self:PayWalks()                                      -- then the losing side walks over to pay
-    return
-  end
   self:Refresh()
   local me = MyName()
   Sound.Play(me == winner and "win" or me == loser and "lose" or "done")
@@ -4473,7 +4240,7 @@ end
 
 --- THE BiS> GAMBA DASHBOARD (BiSTheme Settings minor 3; Arn, 8 Nov, of BiS> Tools: "it looks way way better do it
 --- for the other ones"). Its sections are the options window's own, their rows the very same tables (UI:Sections),
---- plus deathroll and the team game, which have a window or a command but nothing to set. Sound has a switch of
+--- plus deathroll, which has a window but nothing to set. Sound has a switch of
 --- its own, through Own.sound - the same setter /bisgamba sound uses.
 function UI:DashEntries()
   local rows = {}
@@ -4497,10 +4264,6 @@ function UI:DashEntries()
         .. "group or guild from its window, or from their right-click menu.",
       open = { label = "open deathroll", func = function() if G.Deathroll then G.Deathroll.Show() end end },
       usage = "/bisgamba dr [name]" },
-    { key = "team", title = "team game", db = db,
-      desc = "Teams instead of high and low: even players, random sides, each side's rolls added up, and every "
-        .. "loser pays one winner. It is played on the table.",
-      usage = "/bisgamba team [gold]" },
     { key = "sound", title = "sound", options = rows.sound, db = db,
       desc = "The cues of a round: a new game, the last call, the countdown, your turn, a win or a loss. Off on a "
         .. "new install.",
@@ -4539,7 +4302,7 @@ function G.SettingsHome()
   local d
   return T.SettingsPage("BiSGamba", {
     title = "Gamba",
-    about = "High/low gold games for your group: a shared table, the debts it leaves, one-click payouts and the "
+    about = "Hi-Lo and Lo-Hi gold games for your group: a shared table, the debts it leaves, one-click payouts and the "
       .. "leaderboard. Deathroll one player from the table or their right-click menu.",
     status = function()
       local pop = db and db.autoOpen ~= false and db.neverOpen ~= true
@@ -4681,7 +4444,7 @@ local function Help()
     "/bisgamba hidden (hid) how often the game hid chat from the addon this session",
     "/bisgamba scope (scp) [guild|all]   whether pug rounds count on the board",
     "/bisgamba dr [name]    deathroll one player in your group or guild",
-    "/bisgamba team [gold]  a team game: even players, random sides, losers pay winners one to one",
+    "/bisgamba hilo [gold] | lohi [gold]   open a table where the highest wins, or the lowest",
     "/bisgamba wipestats (wipe) yes   throw away your ledger",
     "/bisgamba wipestats (wipe) all   ask everyone with the addon to wipe theirs too",
     "/bisgamba paid A B     mark A's debt to B paid",
@@ -4852,8 +4615,8 @@ local function Slash(msg)
   elseif cmd == "adopt" then
     local who = rest ~= "" and Bare(rest) or (G.BestLedger())
     if who then G.Adopt(who) else Print("nobody has a fuller ledger than yours - open the board and hit sync first") end
-  elseif cmd == "team" then
-    Game.Open(tonumber(rest), true)
+  elseif cmd == "lohi" or cmd == "hilo" then
+    UI:Show(); Game.Open(tonumber(rest), cmd)
   elseif (cmd == "dr" or cmd == "deathroll") and G.Deathroll then
     G.Deathroll.Slash(rest)
   elseif cmd == "scope" then

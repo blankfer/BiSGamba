@@ -72,7 +72,7 @@ local function tableRows()
     local g = game()
     local out = {}
     if not g or g.state == "IDLE" then return out end
-    if g.host then out[#out + 1] = { head = true, text = (g.team and "TEAM ROLL" or "HIGH / LOW") .. " - " .. tostring(g.host) .. "'s table", right = "" } end
+    if g.host then out[#out + 1] = { head = true, text = (g.lohi and "LO-HI" or "HI-LO") .. " - " .. tostring(g.host) .. "'s table", right = "" } end
     local res = g.result
     for i, name in ipairs(g.order or {}) do
         local p = g.players[name] or {}
@@ -110,7 +110,7 @@ function A.Big()
         local o = owes()[1]
         if o and K.InGroup(o.to) then return { word = "PAY " .. tostring(o.to), tip = "Opens a trade and puts " .. gold(o.amount) .. " in: you press Trade", fn = function() G.Trade.Pay(o.to) end } end
         if grouped() and not g.Remote() then
-            return { word = "OPEN A TABLE", tip = "Posts the table in group chat: /roll " .. tostring(db().wager or 100), fn = function() g.Open(db().wager) end }
+            return { word = "OPEN A TABLE", tip = "Hi-Lo, posted in group chat: /roll " .. tostring(db().wager or 100), fn = function() g.Open(db().wager) end }
         end
     end
     return nil
@@ -123,6 +123,9 @@ local function tableKeys()
         G.UI:Refresh()
     end } }
     if not g then return out end
+    if not g.Active() and grouped() and not g.Remote() then
+        out[#out + 1] = { word = "LO-HI", tip = "Opens a table where the lowest roll wins and the highest pays", fn = function() g.Open(db().wager, "lohi") end }
+    end
     if g.state == "JOIN" and seated() and not g.IsHost() then out[#out + 1] = { word = "LEAVE", tip = "Types -1 in group chat", fn = function() g.JoinMe() end } end
     if g.IsHost() and g.state == "JOIN" then
         out[#out + 1] = { word = "LAST CALL", tip = "Ten seconds, then the rolls start", fn = function() g.LastCall() end }
@@ -137,7 +140,7 @@ end
 local function tableSay()
     local g = game()
     if not g or g.state == "IDLE" then return nil end
-    if g.state == "JOIN" then return "Lowest pays the highest, up to " .. gold(g.max) end
+    if g.state == "JOIN" then return (g.lohi and "Highest pays the lowest, up to " or "Lowest pays the highest, up to ") .. gold(g.max) end
     if g.state == "ROLL" then local m = g.Missing and g.Missing() or {} return #m > 0 and ("Waiting on " .. table.concat(m, ", ")) or "Everyone rolled" end
     if g.state == "TIE" then return "A tie: the tied roll again" end
     return nil

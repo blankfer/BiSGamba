@@ -37,13 +37,15 @@ R.ART = "Interface\\AddOns\\BiSGamba\\Art\\"
 R.PITCH, R.FOV = 0.6, 0.35              -- looking down about 35 degrees, through a long lens: nobody at the back is small
 -- up to n people: the ring they stand on (yards, across and deep) and how much room must be seen (yards, across and high)
 R.TIERS = {
-  { n = 5, a = 3.77, b = 3.16, w = 11.1, h = 6.3 },
-  { n = 10, a = 5.05, b = 3.94, w = 12.8, h = 7.3 },
-  { n = 20, a = 5.5, b = 4.3, w = 13.4, h = 7.8 },
+  { n = 5, a = 3.77, b = 3.16, w = 11.1, h = 6.5, z = 0.95 },   -- (z: how high the camera looks - room over the heads at the back)
+  { n = 10, a = 5.05, b = 3.94, w = 12.8, h = 7.4, z = 0.66 },
+  { n = 20, a = 5.5, b = 4.3, w = 13.4, h = 7.9, z = 0.76 },
 }
 R.TOP = 0.45                            -- the table's top over the floor (yards)
 -- how tall they stand (yards): where a name goes
 R.TALL = { Tauren = 2.55, Troll = 2.35, Orc = 2.15, Scourge = 1.95, Human = 2.0, NightElf = 2.35, Dwarf = 1.5, Gnome = 1.1 }
+-- as tall as anybody stands here (yards): a bull Tauren is 3.4 with the horns, which hid the dice behind him and ran out at the top
+R.MOST = 2.75
 R.BETS = { 50, 100, 500, 1000 }
 R.GOLD, R.RED, R.CREAM = { 1, 0.796, 0.247 }, { 0.88, 0.30, 0.20 }, { 0.961, 0.937, 0.863 }   -- art
 R.DARK = { 0.11, 0.10, 0.07 }   -- art
@@ -78,14 +80,15 @@ function R.Cards(n) return n > R.CARDS_OVER or not R.sc end
 
 --- The rolls so far, the best first. Somebody who never rolled counts as 0 once the round is over.
 function R.Rolled()
-  local out = {}
+  local out, worth = {}, Game.Worth
   for _, name in ipairs(Game.order) do
     local p = Game.players[name]
     if p and p.roll then out[#out + 1] = p end
   end
   table.sort(out, function(a, b)
-    if a.roll ~= b.roll then return a.roll > b.roll end
-    if (a.tieRoll or -1) ~= (b.tieRoll or -1) then return (a.tieRoll or -1) > (b.tieRoll or -1) end
+    if a.roll ~= b.roll then return worth(a.roll) > worth(b.roll) end
+    local x, y = worth(a.tieRoll) or -1, worth(b.tieRoll) or -1
+    if x ~= y then return x > y end
     return a.name < b.name
   end)
   return out
@@ -94,11 +97,10 @@ end
 --- Who is best and who is worst now, and the gold between them. When the round is settled the round itself says it.
 function R.Ends()
   local r = Game.result
-  if Game.state == "DONE" and r and not Game.team then return Game.players[r.winner], Game.players[r.loser], r.amount end
-  if Game.team then return nil end
+  if Game.state == "DONE" and r then return Game.players[r.winner], Game.players[r.loser], r.amount end
   local list = R.Rolled()
   if #list < 2 or list[1].roll == list[#list].roll then return nil end
-  return list[1], list[#list], db().payDiff and list[1].roll - list[#list].roll or Game.max
+  return list[1], list[#list], Game.Cost(list[1].roll, list[#list].roll)
 end
 
 --- What one still owes the other (Studio lends this door for its pretend rounds).
@@ -108,7 +110,7 @@ end
 --- The round is over and what it cost is paid.
 function R.Paid()
   local r = Game.result
-  return Game.state == "DONE" and r ~= nil and not Game.team and r.winner ~= nil and R.Debt(r.loser, r.winner) == nil
+  return Game.state == "DONE" and r ~= nil and r.winner ~= nil and R.Debt(r.loser, r.winner) == nil
 end
 
 --- THE GOLD KEY: its word, whether it can be pressed, what it does.
@@ -121,8 +123,7 @@ function R.Next()
   end
   if s == "JOIN" then
     if Game.IsHost() then
-      local enough = #Game.order >= (Game.team and 4 or 2) and (not Game.team or #Game.order % 2 == 0)
-      return "Call the rolls", enough, function() Game.StartRolls() end
+      return "Call the rolls", #Game.order >= 2, function() Game.StartRolls() end
     end
     if Game.Seated() then return "Waiting for the host", false end
     return "Join", true, function() Game.JoinMe() end
@@ -168,13 +169,12 @@ function R.Status()
   if s == "JOIN" then
     local left = Game.Countdown()
     if left then return ("%d in, rolls in %d"):format(n, math.ceil(left)), "gold" end
-    if Game.team and (n < 4 or n % 2 == 1) then return n .. " in, teams need an even number" end
     return n .. " in"
   elseif s == "ROLL" or s == "TIE" then
     local miss = Game.Missing()
     if #miss == 1 then return first(miss[1]) .. " still has to roll" end
     return #miss > 0 and #miss .. " still to roll" or "Everybody rolled"
-  elseif s == "DONE" and Game.result and not Game.team then
+  elseif s == "DONE" and Game.result then
     local r, mine = Game.result, me()
     if R.Paid() then return "Paid" end
     if r.winner == mine then return ("%s owes you %s"):format(first(r.loser), K.Gold(r.amount)), "good" end
@@ -187,19 +187,16 @@ function R.Status()
   return ""
 end
 
+--- The kind of round, in words.
+function R.Kind() return (Game.lohi and "Lo-Hi, lowest wins" or "Hi-Lo, highest wins") .. (db().payDiff and "" or ", flat") end
+
 --- The big words on the felt: the gold, and under it whose it is.
 function R.Words()
   local s = Game.state
   if s == "IDLE" or R.picking then return "", "" end
-  if Game.team then
-    if s == "JOIN" then return K.Gold(Game.max), "teams" end
-    local a, b = Game.TeamSum("A"), Game.TeamSum("B")
-    if s == "DONE" and Game.winTeam then return K.Gold(Game.TeamAmount(math.max(a, b), math.min(a, b))), ("team %s wins %d to %d, each loser pays"):format(Game.winTeam, math.max(a, b), math.min(a, b)) end
-    return a .. " : " .. b, "team A against team B"
-  end
   local best, worst, gold = R.Ends()
-  if not best then return K.Gold(Game.max), db().payDiff and "high/low" or "high/low, flat" end
-  if s ~= "DONE" then return K.Gold(gold), "so far" end
+  if not best then return K.Gold(Game.max), R.Kind() end
+  if s ~= "DONE" then return K.Gold(gold), Game.lohi and "so far, lowest wins" or "so far" end
   local mine = me()
   local who = worst.name == mine and "You pay" or first(worst.name) .. (R.Paid() and " paid" or " pays")
   if worst.name == mine and R.Paid() then who = "You paid" end
@@ -210,7 +207,7 @@ end
 function R.Open()
   local n = tonumber(db().wager) or 100
   R.picking = nil
-  return Game.Open(n, R.team or nil)
+  return Game.Open(n, db().lohi and "lohi" or "hilo")
 end
 
 --------------------------------------------------------------------
@@ -226,7 +223,7 @@ function R.Camera(n, w, h)
   R.camOf = { t, w, h }
   sc.want = R.FOV
   sc.cam.pitch, sc.cam.dist = R.PITCH, (h / yard) / (2 * math.tan(R.FOV / 2))
-  sc.cam.tx, sc.cam.ty, sc.cam.tz = 0, 0, 0.5
+  sc.cam.tx, sc.cam.ty, sc.cam.tz = 0, 0, t.z
   T.Scene.Camera(sc)
   return t, yard
 end
@@ -299,9 +296,10 @@ end
 -- moving: one short list, and nothing ticks when it is empty
 --------------------------------------------------------------------
 R.moves = {}
---- `fn(k)` with k from 0 to 1 over `secs`, after `wait`. The same key replaces the one before.
-function R.Move(key, secs, fn, wait)
-  R.moves[key] = { at = now() + (wait or 0), secs = secs, fn = fn }
+R.gates = {}
+--- `fn(k)` with k from 0 to 1 over `secs`, after `wait`. The same key replaces the one before. `even`: no slowing down.
+function R.Move(key, secs, fn, wait, even)
+  R.moves[key] = { at = now() + (wait or 0), secs = secs, fn = fn, even = even }
   R.Wake()
 end
 
@@ -313,7 +311,7 @@ function R.Tick()
   for key, m in pairs(R.moves) do
     local k = (t - m.at) / m.secs
     if k >= 1 then ended = ended or {} ended[#ended + 1] = key m.fn(1)
-    else any = true if k >= 0 then m.fn(ease(k)) end end
+    else any = true if k >= 0 then m.fn(m.even and k or ease(k)) end end
   end
   for _, key in ipairs(ended or {}) do
     local m = R.moves[key]
@@ -350,7 +348,7 @@ local function own(o, rgb)                               -- a colour of the tabl
   T.Glass.worn[o] = nil
   return o, rgb[1], rgb[2], rgb[3]
 end
-function R.Edge() return { T.Glass.rgb("line2", true) } end       -- the look's own line, for a plain edge
+function R.Edge() return { T.Glass.rgb("line", true) } end       -- the look's own line, for a plain edge
 local function paintKey(b, on)
   if on then
     local o, r, g, bl = own(b.ground, R.GOLD) o:SetColorTexture(r, g, bl, 1) o:Show()
@@ -481,9 +479,9 @@ function R.Build()
   box:SetScript("OnEditFocusLost", take)
   bets.kinds = {}
   for i, k in ipairs({
-    { "High/low", "The lowest roll pays the highest", function() R.team = nil R.Paint() end },
-    { "Teams", "Two sides, dealt when the rolls are called. Each loser pays one winner. Needs 4, 6, 8 ... people", function() R.team = true R.Paint() end },
-    { "One on one", "Deathroll: you and one other person roll down from a number. Whoever rolls 1 pays", function() if G.Deathroll then G.Deathroll.Toggle() end end },
+    { "Hi-Lo", "The highest roll wins, the lowest pays", function() db().lohi = nil R.Paint() end },
+    { "Lo-Hi", "The lowest roll wins, the highest pays", function() db().lohi = true R.Paint() end },
+    { "Deathroll", "One on one: you and one other person roll down from a number. Whoever rolls 1 pays", function() if G.Deathroll then G.Deathroll.Toggle() end end },
   }) do
     local b = GL.Key(bets, { w = 112, h = 34, size = 13, word = k[1], tip = { k[1], k[2] }, night = true, fn = k[3] })
     b:SetPoint("CENTER", bets, "CENTER", (i - 2) * 120, -40)
@@ -624,6 +622,8 @@ function R.Paint()
   end
   R.who = R.Roster()
   if cards then R.PaintCards(people, w, h) else R.PaintTable(people, w, h) end
+  R.known = {}
+  for _, p in ipairs(people) do R.known[p.name] = true end
   R.who = nil
 end
 
@@ -658,6 +658,7 @@ function R.Dress(a, p)
   local key = u and "unit:" .. p.name or "display:" .. (stand or db().wisp or K.WISP)
   if a.scDress == key then return end
   a.scDress, a.scSize, a.scAnim = key, nil, nil
+  R.tries = 0
   call(a, "ClearModel")
   if u then
     if not call(a, "SetModelByUnit", u, true, true, false, true) then a.scDress = nil end
@@ -677,9 +678,21 @@ function R.Emote(name, anim, secs)
   R.Wake()
 end
 
+--- How big somebody is drawn, and how tall that makes them. Known once the body is there: measured at their own size, kept.
+function R.Fit(a, race)
+  if a.rmOf ~= a.scDress then a.rmOf, a.rmTall = a.scDress, nil end
+  if not a.rmTall and (a.scScale or 1) == 1 then
+    local _, _, _, _, _, z2 = T.Scene.Box(a)
+    a.rmTall = z2
+  end
+  local tall = a.rmTall or R.TALL[race] or 2.1
+  local k = a.rmTall and math.min(1, R.MOST / tall) or 1
+  return k, math.max(0.8, tall * k), a.rmTall ~= nil
+end
+
 local function place(a, x, y)
   a.atX, a.atY = x, y
-  T.Scene.Place(R.sc, a, x, y, 0, math.atan2(-y, -x), 1)          -- everybody looks at the middle
+  T.Scene.Place(R.sc, a, x, y, 0, math.atan2(-y, -x), a.rmScale or 1)          -- everybody looks at the middle
 end
 
 local function name(i)
@@ -706,6 +719,56 @@ local function die(i)
   return d
 end
 
+--- SOMEBODY TYPES 1 AND STEPS OUT OF A PORTAL (Arn, 31 Dec 2026: "when someone enters the game can we have them appear on
+--- the table from a portal"). It opens where they will stand, they walk out of it, it shuts behind them. Only for who comes
+--- while you look: a table that was already full when the window opens simply stands there.
+R.GATE = 1.3
+function R.Arrive(name)
+  local SC, gate = T.Scene, nil
+  for _, g in ipairs(R.gates) do if not g.of then gate = g break end end
+  if not gate then
+    gate = R.room:CreateTexture(nil, "ARTWORK", nil, 3)
+    gate:SetTexture(R.ART .. "portal")
+    R.gates[#R.gates + 1] = gate
+  end
+  gate.of = name
+  local a = R.sc.byKey[name]
+  a:SetAlpha(0)
+  SC.Anim(a, ANIM.walk)
+  R.Move("gate:" .. name, R.GATE, function(k)
+    local s, body = R.spots[name], R.sc.byKey[name]
+    if k >= 1 or not s or not body or R.Cards(#Game.order) then          -- shut, or they left before they were out
+      gate.of = nil
+      gate:Hide()
+      if body then
+        body:SetAlpha(1)
+        if s then place(body, s.x, s.y) body.toX, body.toY = s.x, s.y end
+        if body.scAnim == ANIM.walk then SC.Anim(body, ANIM.stand) end
+      end
+      return
+    end
+    local open = math.min(1, k / 0.28, (1 - k) / 0.24)                   -- opens, stands open, shuts
+    local high = body.rmHigh or 2.1
+    local x, y = R.At(s.x, s.y, high * 0.5)
+    local size = high * 1.5 * R.m.yard * open * (2 - open)
+    put(gate, x, y, math.max(1, size), math.max(1, size))
+    if gate.SetRotation then gate:SetRotation(-k * 7) end
+    gate:Show()
+    local out = mid((k - 0.22) / 0.5, 0, 1)
+    body:SetAlpha(math.min(1, out * 2))
+    local back = 1 + 0.14 * (1 - out)
+    place(body, s.x * back, s.y * back)
+    if out >= 1 and body.scAnim == ANIM.walk then SC.Anim(body, ANIM.stand) end
+  end, nil, true)
+end
+
+--- A body comes a moment after it is asked for. Painted again then, a few times at most (one that never comes is not waited for).
+function R.Later()
+  if R.waits or (R.tries or 0) >= 6 then return end
+  R.waits, R.tries = true, (R.tries or 0) + 1
+  K.After(0.35, function() R.waits = nil if R.Shown() then R.Paint() end end)
+end
+
 function R.PaintTable(people, w, h)
   for _, c in ipairs(R.cards) do c:Hide() end
   local SC = T.Scene
@@ -719,6 +782,7 @@ function R.PaintTable(people, w, h)
   put(R.felt, (l + r) / 2, (back + front) / 2, r - l, front - back)
   local best, worst, gold = R.Ends()
   local done = Game.state == "DONE"
+  local known = R.known                                    -- who stood here at the last paint; nil = the window just opened
   SC.Begin(R.sc)
   for i, p in ipairs(people) do
     local s = R.spots[p.name]
@@ -727,14 +791,19 @@ function R.PaintTable(people, w, h)
     if a then
       if new then a.atX = nil end
       R.Dress(a, p)
+      local there
+      a.rmScale, a.rmHigh, there = R.Fit(a, p.race)
+      if not there then R.Later() end
       SC.Anim(a, a.scAnim or ANIM.stand)
-      if a.atX and (math.abs(a.atX - s.x) > 0.01 or math.abs(a.atY - s.y) > 0.01) then    -- somebody came or went: they make room
+      if R.moves["gate:" .. p.name] then a.toX, a.toY = s.x, s.y          -- on the way out of the portal: it puts them there
+      elseif a.atX and (math.abs(a.atX - s.x) > 0.01 or math.abs(a.atY - s.y) > 0.01) then    -- somebody came or went: they make room
         if a.toX ~= s.x or a.toY ~= s.y then
           local x0, y0 = a.atX, a.atY
           a.toX, a.toY = s.x, s.y
           R.Move("walk:" .. p.name, R.MOVE, function(k) place(a, x0 + (s.x - x0) * k, y0 + (s.y - y0) * k) end)
         end
       else a.toX, a.toY = s.x, s.y place(a, s.x, s.y) end
+      if new and known and not known[p.name] and Game.state == "JOIN" and R.tab == "TABLE" then R.Arrive(p.name) end
     end
     -- the name: everybody's up to ten, above that only yours, the best and the worst (the others under the mouse)
     local top = p == best or p == worst or p.name == mine
@@ -744,10 +813,7 @@ function R.PaintTable(people, w, h)
       local _, rr, gg, bb = own(fs, p == best and R.GOLD or p == worst and { 1, 0.5, 0.4 } or p.name == mine and { 1, 0.87, 0.5 } or { K.ClassRGB(p.class) })
       fs:SetTextColor(rr, gg, bb)
       local under = math.sin(s.a) > 0.25                       -- in front of the table: under the feet, where nobody stands
-      local tall = R.TALL[p.race] or 2.1
-      local _, _, _, _, _, z2 = SC.Box(a or {})                       -- as tall as the client says, once the body is there
-      if z2 and not under then tall = mid(z2, 0.8, 2.9) end
-      local nx, ny = R.At(s.x, s.y, under and 0 or tall)
+      local nx, ny = R.At(s.x, s.y, under and 0 or a and a.rmHigh or 2.1)
       put(fs, mid(nx, 30, w - 30), mid(ny + (under and 11 or -9), 8, h - 8))
       fs:Show()
     else fs:Hide() end
@@ -809,7 +875,7 @@ end
 function R.PaintGold(best, gold)
   local m = R.m
   local num = 0
-  if Game.state ~= "IDLE" and not R.picking and not Game.team then
+  if Game.state ~= "IDLE" and not R.picking then
     num = best and mid(math.floor(R.MAXCOINS * gold / math.max(1, Game.max) + 0.5), 5, R.MAXCOINS) or 0
   end
   local to = best and R.Paid() and R.spots[best.name]
@@ -890,15 +956,18 @@ function R.PaintCards(people, w, h)
     local e = edge or R.Edge()
     own(c.edge, e):SetColorTexture(e[1], e[2], e[3], 1)
     c.edge:Fit() c.ground:Fit()
-    local s = math.min(cw - 8, ch - (big and 84 or 32))
+    local s = math.min(cw - 8, ch - (big and 84 or 38))
     c.face:SetSize(s, s)
     c.face:ClearAllPoints() c.face:SetPoint("TOP", c, "TOP", 0, -5)
     face(c.face, p)
-    if c.big ~= big then c.big = big T.Glass.Size(c.roll, big and 40 or 14) T.Glass.Size(c.name, big and 14 or 11) end
+    if c.big ~= big then c.big = big T.Glass.Size(c.roll, big and 40 or 14) end
     c.roll:ClearAllPoints() c.roll:SetPoint("BOTTOM", c, "BOTTOM", 0, big and 26 or 15)
     c.name:ClearAllPoints() c.name:SetPoint("BOTTOM", c, "BOTTOM", 0, big and 9 or 4)
-    c.name:SetWidth(cw - 6)
-    c.name:SetText(p.name == mine and "You" or first(p.name))
+    local word = p.name == mine and "You" or first(p.name)
+    local size = big and 14 or #word > 7 and 10 or 11
+    if c.size ~= size then c.size = size T.Glass.Size(c.name, size) end
+    c.name:SetWidth(cw - 2)
+    c.name:SetText(word)
     local _, r, g, b = own(c.name, p.name == mine and { 1, 0.87, 0.5 } or { K.ClassRGB(p.class) })
     c.name:SetTextColor(r, g, b)
     local v = shows(p)
@@ -909,18 +978,18 @@ function R.PaintCards(people, w, h)
   end
   local i = 0
   if best then
-    lay(1, best, w * 0.015, h * 0.18, w * 0.17, h * 0.49, R.GOLD, true)
-    lay(2, worst, w * 0.815, h * 0.18, w * 0.17, h * 0.49, { 1, 0.42, 0.33 }, true)
+    lay(1, best, w * 0.015, h * 0.18, w * 0.16, h * 0.49, R.GOLD, true)
+    lay(2, worst, w * 0.825, h * 0.18, w * 0.16, h * 0.49, { 1, 0.42, 0.33 }, true)
     i = 2
   end
   local rest = {}
   for _, p in ipairs(R.Rolled()) do if p ~= best and p ~= worst then rest[#rest + 1] = p end end
   for _, p in ipairs(people) do if not p.roll then rest[#rest + 1] = p end end
   local COLS = 8
-  local cw, ch = w * 0.60 / COLS, h * 0.83 / math.max(3, math.ceil(#rest / COLS))
+  local cw, ch = w * 0.63 / COLS, h * 0.83 / math.max(3, math.ceil(#rest / COLS))
   ch = math.min(ch, cw * 1.5)
   for j, p in ipairs(rest) do
-    lay(i + j, p, w * 0.20 + ((j - 1) % COLS) * cw + 2, h * 0.03 + math.floor((j - 1) / COLS) * ch, cw - 4, ch - 5)
+    lay(i + j, p, w * 0.185 + ((j - 1) % COLS) * cw + 2, h * 0.03 + math.floor((j - 1) / COLS) * ch, cw - 4, ch - 5)
   end
   for j = i + #rest + 1, #R.cards do R.cards[j]:Hide() end
   local big, sub = R.Words()
@@ -941,7 +1010,7 @@ function R.PaintBets()
   local e = hit and R.Edge() or R.GOLD
   own(R.other.edge, e):SetColorTexture(e[1], e[2], e[3], 1)
   for i, b in ipairs(R.bets.kinds) do
-    if i == (R.team and 2 or 1) then paintKey(b, true) else b:Kind("card") end
+    if i == (db().lohi and 2 or 1) then paintKey(b, true) else b:Kind("card") end
   end
 end
 
@@ -1045,23 +1114,21 @@ end
 function R.OnRoll(name, roll)
   R.Paint()
   if R.Cards(#Game.order) then return end
-  if roll == 1 or roll == Game.max then                 -- a 1 is laughed at, the top number is cheered
+  local worth = Game.Worth(roll)
+  if worth == 1 or worth == Game.max then               -- the worst roll there is gets a laugh, the best one a cheer
     for _, p in ipairs(R.People()) do
-      if p.name ~= name then R.Emote(p.name, roll == 1 and ANIM.laugh or ANIM.cheer, 3) end
+      if p.name ~= name then R.Emote(p.name, worth == 1 and ANIM.laugh or ANIM.cheer, 3) end
     end
-    R.Emote(name, roll == 1 and ANIM.cry or ANIM.flex, 3)
+    R.Emote(name, worth == 1 and ANIM.cry or ANIM.flex, 3)
   end
 end
 
 function R.OnResult(winner, loser)
   R.Paint()
-  local mine, team = me(), Game.team and Game.winTeam
-  local won, lost = mine == winner, mine == loser
-  if team then won, lost = Game.teamOf[mine] == team, Game.teamOf[mine] ~= nil and Game.teamOf[mine] ~= team end
-  G.Sound.Play(won and "win" or lost and "lose" or "done")
+  local mine = me()
+  G.Sound.Play(mine == winner and "win" or mine == loser and "lose" or "done")
   for _, p in ipairs(R.People()) do
-    if team then R.Emote(p.name, Game.teamOf[p.name] == team and ANIM.cheer or ANIM.cry, 8)
-    elseif p.name == winner then R.Emote(p.name, ANIM.cheer, 8)
+    if p.name == winner then R.Emote(p.name, ANIM.cheer, 8)
     elseif p.name == loser then R.Emote(p.name, ANIM.cry, 8)
     else R.Emote(p.name, ANIM.applaud, 3) end
   end
@@ -1077,6 +1144,7 @@ function R.Show()
   local f = R.Frame()
   if db().combat ~= false and InCombatLockdown and InCombatLockdown() then R.pending = true return end
   if UI.frame then UI.frame:Hide() end
+  if not f:IsShown() then R.known = nil end
   f:Show()
   R.Paint()
 end

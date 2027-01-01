@@ -77,26 +77,11 @@ local function full(first)
 end
 
 --- The pretend round's fields for the Game table, made fresh each time, never kept.
----   "roll": high/low, half the table has rolled, your turn;   "team": a team game mid-roll, you on team A;
----   "room": a big high/low round around the table;           "won": the round settled - a big win, one big loss.
+---   "roll": Hi-Lo, half the table has rolled, your turn;
+---   "room": a big Hi-Lo round around the table;           "won": the round settled - a big win, one big loss.
 function ST.Round(kind)
   local host = full("Brakka")
-  local r = { state = "ROLL", max = 100, host = host, team = false, teamOf = {}, teamList = { A = {}, B = {} } }
-  if kind == "team" then
-    local A = { "Brakka", "Lune", "Odo" }
-    local B = { "Vex", "Saffi", "Gorm", "Ivy" }
-    local rolls = { Brakka = 19, Lune = 22, Odo = 7, Vex = 24, Saffi = 11, Gorm = 16 }
-    local names = {}
-    for _, n in ipairs(A) do names[#names + 1] = n end
-    for _, n in ipairs(B) do names[#names + 1] = n end
-    r.players, r.order = seat(names, rolls, true, nil)
-    r.team, r.teamWager, r.max = true, 100, 25            -- 100 shared four ways a side: everyone /roll 25
-    r.teamList = { A = { me() }, B = {} }
-    r.teamOf = { [me()] = "A" }
-    for _, n in ipairs(A) do local w = full(n) r.teamList.A[#r.teamList.A + 1] = w r.teamOf[w] = "A" end
-    for _, n in ipairs(B) do local w = full(n) r.teamList.B[#r.teamList.B + 1] = w r.teamOf[w] = "B" end
-    return r
-  end
+  local r = { state = "ROLL", max = 100, host = host, lohi = false }
   if kind == "room" then
     r.players, r.order = seat({ "Brakka", "Lune", "Odo", "Vex", "Saffi", "Gorm", "Ivy", "Pell" },
       { Brakka = 64, Lune = 100, Odo = 23, Vex = 87, Saffi = 41, Ivy = 9 }, true, nil)
@@ -268,7 +253,7 @@ function ST.Crowd(n, rolled, mine)
 end
 
 --- The round table with a crowd at it: `done` = the round is over and not paid yet.
-local function room_(n, rolled, mine, done)
+local function room_(n, rolled, mine, done, lohi)
   if inFight() then return nil, "in a fight" end
   local R, Game = G.Room, G.Game
   if not (R and R.Build()) then return nil, "no round table" end
@@ -278,15 +263,19 @@ local function room_(n, rolled, mine, done)
   K.DB().small = nil
   local fields = ST.Round("room")
   fields.players, fields.order = ST.Crowd(n, rolled, mine)
+  fields.lohi = lohi or false
   lendBooks("3d")
   lendGame(fields)
   lend(R, "On", function() return true end)
-  lend(R, "Debt", function(a, b) return done and a ~= b and { from = a, to = b, amount = Game.result.amount } or nil end)
+  lend(R, "Debt", function(a, b) 
+    local x = done and Game.result
+    return x and a == x.loser and b == x.winner and { from = a, to = b, amount = x.amount } or nil
+  end)
   if done then
     local list = R.Rolled()
     local top, low = list[1], list[#list]
     Game.state, Game.high, Game.low = "DONE", top.roll, low.roll
-    Game.result = { winner = top.name, loser = low.name, amount = top.roll - low.roll }
+    Game.result = { winner = top.name, loser = low.name, amount = Game.Cost(top.roll, low.roll) }
   end
   R.could, R.picking, R.tab = true, nil, "TABLE"
   R.Show()
@@ -386,18 +375,17 @@ ST.SHOTS = {
   { id = "cards-40", title = "Forty people: cards",
     caption = "More than twenty people turn into cards: the best big on the left, the worst on the right, everybody else in order between them.",
     files = { "Room.lua" }, wait = ST.WAIT, Stage = function() return room_(40, 31, nil) end },
-  { id = "table", title = "The table: a round of high/low",
-    caption = "A round of high/low: you stand big on the left, everyone else at the table in 3D with their rolls. Only the button you need next is lit.",
+  { id = "table", title = "The table: a round of Hi-Lo",
+    caption = "A round of Hi-Lo: you stand big on the left, everyone else at the table in 3D with their rolls. Only the button you need next is lit.",
     files = { "BiSGamba.lua" }, wait = ST.WAIT,
     Stage = function()
       local f, why = table_("roll", "3d", false)
       if f then react("Lune", nil) end
       return f, why
     end },
-  { id = "team-game", title = "The team game",
-    caption = "The team game: the sides dealt at random, each side's rolls added up over it, your team against theirs.",
-    files = { "BiSGamba.lua" }, wait = ST.WAIT,
-    Stage = function() return table_("team", "3d", false) end },
+  { id = "lo-hi", title = "Lo-Hi: the lowest roll wins",
+    caption = "The other way round: in a Lo-Hi round the lowest roll has the gold light, and the highest pays.",
+    files = { "Room.lua" }, wait = ST.WAIT + 0.5, Stage = function() return room_(8, 6, nil, nil, true) end },
   { id = "table-room", title = "Around the round table",
     caption = "The round table: everyone at the round standing in 3D around one table, rolls over their heads. You stand at the front.",
     files = { "BiSGamba.lua", "Table.lua" }, wait = ST.WAIT + 0.5,

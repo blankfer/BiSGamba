@@ -1,6 +1,6 @@
 # BiS Gamba
 
-A shared high/low gold gambling table for raid nights, in the BiS UI theme.
+A shared Hi-Lo and Lo-Hi gold gambling table for raid nights, in the BiS UI theme.
 World of Warcraft: Forever.
 
 `/bisgamba` opens the window. `/bisgamba help` lists every command.
@@ -8,8 +8,8 @@ World of Warcraft: Forever.
 ## A round
 
 1. Press **Open a table**, pick the gold (50, 100, 500, 1000 or any number) and the
-   kind: high/low, teams, or one on one. The game goes up in raid (or party / say) as
-   one line: *"Gamba 100g, high/low: type 1 to join"*.
+   kind: Hi-Lo, Lo-Hi, or a deathroll. The game goes up in raid (or party / say) as
+   one line: *"Gamba 100g, Hi-Lo: type 1 to join"*.
 2. People join by typing `1` (or `-1` to back out) in chat - no addon needed. The
    **Join** button types the same `1`, because the chat is the record. They appear at
    the table: their own body when close, a townsperson of their race when not.
@@ -18,8 +18,8 @@ World of Warcraft: Forever.
    who was called and doesn't roll forfeits. Only the first roll counts.
 4. Each roll is a die on the felt: the best gold, the worst red. The host can **Call
    the missing** (one line with their names, then it rests ten seconds) or **End it**.
-5. When everyone has rolled the round settles after a three-second grace. Highest
-   wins, lowest pays the difference, and the chat says who owes whom. Ties re-roll
+5. When everyone has rolled the round settles after a three-second grace. In
+   Hi-Lo the highest wins and the lowest pays the difference, in Lo-Hi the other way round, and the chat says who owes whom. Ties re-roll
    among the tied; if *everyone* rolls the same number the whole table rerolls.
 6. The winner cheers, the loser cries. The gold slides to the winner once it is paid.
 
