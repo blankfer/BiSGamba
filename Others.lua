@@ -60,6 +60,8 @@ end
 
 local VERBS = { "type", "press", "enter", "say", "put", "write", "send", "hit", "post" }
 local PLAY = { "gamb", "roll", "wager", "bet", "gold", "casino", "hi%-?lo", "high%-?low", "lo%-?hi", "stake" }
+--- The lowest wins: only when somebody says so in words.
+local function lowWins(low) return (low:find("lo%-?hi%f[%A]") or low:find("%f[%a]low%a* %a*%s?wins?%f[%A]")) and true or nil end
 --- Does this line ask people to type a 1 for a game? Answers { max, stakes, lohi } (max nil = it names no number).
 function O.Invites(text)
   if not tostring(text or ""):find("1", 1, true) then return nil end                        -- nearly every line of a raid's chat ends here
@@ -77,8 +79,7 @@ function O.Invites(text)
   local range = low:match("%f[%d]1 ?%- ?(%d+)") or low:match("roll (%d+)")                  -- what is rolled beats what is paid
   range = tonumber(range)
   if range and stakes[range] then best = range end
-  local lohi = low:find("lo%-?hi%f[%A]") or low:find("lowest? %a*%s?wins?")
-  return { max = best, stakes = stakes, lohi = lohi and true or nil }
+  return { max = best, stakes = stakes, lohi = lowWins(low) }
 end
 
 local LOSE = set("owes", "owe", "pays", "pay", "loses", "lost", "loser")
@@ -189,7 +190,7 @@ local function begin(host, text, inv)
   local g = { host = host, at = now(), touched = now(), max = inv.max, stakes = inv.stakes, lohi = inv.lohi, log = {}, seat = {}, seats = 0, shape = O.Shape(text) }
   if not g.max and before and now() - before.at <= O.NEAR then g.max, g.stakes, g.lohi = before.max, before.stakes, g.lohi or before.lohi end
   g.known = wording()[g.shape]
-  if g.known then g.flat, g.lohi = g.known.flat, g.lohi or g.known.lohi end
+  if g.known then g.flat = g.known.flat end                                                -- that the lowest wins has to be said every time
   O.g = g
   W.Open()                                                                                 -- what the judge has seen starts here
   watch(g)
@@ -289,7 +290,7 @@ function O.Chat(text, sender, where)
         if #nums > 0 then
           local top, stakes = 0, {}
           for _, e in ipairs(nums) do stakes[e.n] = true top = math.max(top, e.n) end
-          O.last[who] = { at = now(), max = top, stakes = stakes, lohi = low:find("lo%-?hi%f[%A]") and true or nil }
+          O.last[who] = { at = now(), max = top, stakes = stakes, lohi = lowWins(low) }
         end
         break
       end
@@ -342,6 +343,7 @@ local LATER = { "second", "sec", "secs", "soon", "last", "wait", "until", "befor
 function O.HostSaid(g, text, at)
   if g.over then return end
   local low, shape = O.Plain(text), O.Shape(text)
+  if not g.first and not Game.lohi and lowWins(low) then Game.lohi, g.lohi = true, true if not O.still then UI:Refresh() end end      -- a rule counts before the first roll, never after it
   if not g.ready and (low:find("cancel") or low:find("call%a* off") or low:find("abort")) then return O.Close(g) end
   if Game.state == "JOIN" then
     local now_ = g.known and g.known.go and g.known.go == shape
@@ -476,10 +478,8 @@ end
 function O.Try(g)
   local s, r = g.said, g.ready
   if g.over or not (s and r and s.win and s.lose) or s.bad then return end
-  if s.win == r.lose and s.lose == r.win and not g.tie then                                 -- the lowest wins there: nobody had said so
-    Game.lohi, r.win, r.lose = not Game.lohi, r.lose, r.win
-    Game.high, Game.low = Game.low, Game.high
-  end
+  -- the exact opposite is NEVER read as "then the lowest wins here": a host who rolled the lowest would only have to say so (the probe found it, 1 Jan 2027)
+  if s.win == r.lose and s.lose == r.win then return O.End(g, Game.lohi and "the lowest wins there, and the last line says the opposite" or "the last line says the lowest won, and nobody had said so before the rolls") end
   if s.win ~= r.win or s.lose ~= r.lose then return end
   local gap, flat = math.abs(Game.high - Game.low), nil
   local amount
@@ -488,6 +488,7 @@ function O.Try(g)
   elseif s.nums[gap] and gap ~= Game.high and gap ~= Game.low then amount = gap
   else for n in pairs(s.nums) do if (g.stakes[n] or n == Game.max) and n ~= Game.high and n ~= Game.low then amount, flat = n, true end end end
   if not amount then return end
+  if g.known and (g.known.flat or false) ~= (flat or false) then return O.End(g, "it pays another way than the last time") end
   if W.Verdict(r.win, r.lose) ~= "seen" then return O.End(g, "part of it was missed") end
   g.over = true
   Game.flat = flat or false
@@ -501,7 +502,7 @@ end
 function O.Learn(g, flat)
   local all, n, oldest = wording(), 0, nil
   local k = all[g.shape] or { n = 0 }
-  k.n, k.at, k.flat, k.lohi, k.go = k.n + 1, K.Now(), flat or nil, Game.lohi or nil, g.go or k.go
+  k.n, k.at, k.flat, k.go = k.n + 1, K.Now(), flat or nil, g.go or k.go
   all[g.shape] = k
   for shape, v in pairs(all) do n = n + 1 if not oldest or (v.at or 0) < (all[oldest].at or 0) then oldest = shape end end
   if n > O.KEEP then all[oldest] = nil end
