@@ -85,7 +85,7 @@ check(R.sc and R.Actor("Kumlust") and R.Actor("Kumlust").look == "unit:player", 
 -- PEOPLE COME
 fire("CHAT_MSG_RAID", "1", "Dps2") fire("CHAT_MSG_RAID", "1", "Kumsecration") fire("CHAT_MSG_RAID", "1", "Dps1")
 check(R.Actor("Kumsecration").look == "display:3434", "out of sight: a townsperson of their race")
-check(R.status.text_ == "4 in" and R.go.fn ~= nil, "4 in, and the rolls can be called: " .. tostring(R.status.text_))
+check(R.status.said == "100g Hi-Lo, 4 in" and R.go.fn ~= nil, "4 in, and the rolls can be called: " .. tostring(R.status.said))
 local function gates() local n = 0 for _, g in ipairs(R.gates) do if g.of then n = n + 1 end end return n end
 check(gates() >= 3 and R.Actor("Dps1").alpha == 0, "three came while you look: three portals, nobody out of them yet - " .. gates())
 tick(0.7)
@@ -123,7 +123,14 @@ check(math.abs(dx - R.spots.Kumlust.die[1]) < 0.5 and math.abs(dy - R.spots.Kuml
 fire("CHAT_MSG_SYSTEM", "Dps2 rolls 94 (1-100)") fire("CHAT_MSG_SYSTEM", "Kumsecration rolls 8 (1-100)")
 check(R.big.text_ == "86g" and R.sub.text_ == "so far", "the gap so far: " .. tostring(R.big.text_))
 check(R.glowBest.shown and R.glowWorst.shown and shown(R.coins) >= 30, "gold light, red light, a pile as big as the gap: " .. shown(R.coins))
-check(R.status.text_ == "Dps1 still has to roll", "the last one by name: " .. tostring(R.status.text_))
+-- THE TOP LINE: a roll is said once its die has landed, rolls on top of each other each for a moment, then who is waited for
+check(R.status.said == "you rolled 62", "your roll stands at the top: " .. tostring(R.status.said))
+tick(0.7) R.PaintHead()
+check(R.status.said:find(" rolled 8$") and R.status.words[3][2] == "warn", "the newest one after it, red: the lowest so far - " .. tostring(R.status.said))
+tick(3) R.PaintHead()
+check(R.status.said == "waiting on Dps1" and R.status.words[2][1] == "Dps1", "then the last one by name: " .. tostring(R.status.said))
+check(R.StatusOf("TABLE") == "Waiting on Dps1", "the phone says the same sentence")
+check(R.f.title.text_:find("BiS>", 1, true) and not R.f.title.text_:find("Gamba", 1, true), "nothing but BiS> before it")
 fire("CHAT_MSG_SYSTEM", "Dps1 rolls 50 (1-100)")
 X.runTimers()
 check(Game.state == "DONE" and R.big.text_ == "86g" and R.sub.text_ == "Kumsecration pays Dps2", "the words: " .. tostring(R.sub.text_))
@@ -141,9 +148,9 @@ check(R.ticker:GetScript("OnUpdate") == nil, "and lies there")
 R.go.scripts.OnClick(R.go) R.go.scripts.OnClick(R.go) fire("CHAT_MSG_RAID", "1", "Dps2") R.go.scripts.OnClick(R.go)
 local hushed = #said
 fire("CHAT_MSG_RAID", "1", "Dps1")
-check(R.status.text_ == "Dps1 came too late, the rolls are out" and #said == hushed, "a late 1: your own line, not the chat's - " .. tostring(R.status.text_))
+check(R.status.said == "Dps1 came too late, the rolls are out" and #said == hushed, "a late 1: your own line, not the chat's - " .. tostring(R.status.said))
 tick(6)
-check(R.status.text_ == "2 still to roll" and R.ticker:GetScript("OnUpdate") == nil, "then the line says what is going on again: " .. tostring(R.status.text_))
+check(R.status.said == "waiting on you, Dps2" and R.ticker:GetScript("OnUpdate") == nil, "then the line says what is going on again: " .. tostring(R.status.said))
 SlashCmdList.BISGAMBA("reset")
 
 -- A LOSS OF YOUR OWN, AND A TIE
@@ -155,7 +162,7 @@ X.runTimers()
 check(Game.state == "TIE" and R.go.said == "Waiting for the rolls" and R.more[1].said == "Call the 2 missing", "a tie: the two are missing again")
 fire("CHAT_MSG_SYSTEM", "Dps2 rolls 30 (1-100)") fire("CHAT_MSG_SYSTEM", "Dps1 rolls 70 (1-100)")
 X.runTimers()
-check(R.go.said == "Pay Dps1 85g" and R.status.text_ == "You owe Dps1 85g", "you lost: the gold key pays - " .. R.go.said .. " / " .. tostring(R.status.text_))
+check(R.go.said == "Pay Dps1 85g" and R.status.said == "you owe Dps1 85g", "you lost: the gold key pays - " .. R.go.said .. " / " .. tostring(R.status.said))
 check(R.sub.text_ == "You pay Dps1", "and the felt says it: " .. R.sub.text_)
 local die
 for i, p in ipairs(R.People()) do if p.name == "Dps1" then die = R.dice[i] end end
@@ -253,7 +260,7 @@ check(not R.f:IsShown(), "a fight: put away")
 X.fight(false)
 check(R.f:IsShown(), "after it: back")
 SlashCmdList.BISGAMBA("small")
-check(R.bar:IsShown() and not R.f:IsShown() and R.bar.text.text_ == "No table open", "the one line: " .. tostring(R.bar.text.text_))
+check(R.bar:IsShown() and not R.f:IsShown() and R.bar.text.said == "nobody is playing", "the one line: " .. tostring(R.bar.text.said))
 X.from("Dps2", "OPEN", "100")
 check(R.bar.go.said == "Join", "with the same gold key")
 R.bar.max.scripts.OnClick()
@@ -288,7 +295,7 @@ do
   R.bar.more.scripts.OnClick(R.bar.more)
   check(saidLast() == "RAID: Last call: type 1 to join, rolls in 10 seconds" and R.bar.more.said == "Last call 10" and not R.bar.more.fn, "it counts on its key: " .. tostring(R.bar.more.said))
   _G.__now = GetTime() + 4 R.Paint()
-  check(R.bar.more.said == "Last call 6" and R.bar.text.text_ == "2 in, rolls in 6", "six left: " .. R.bar.text.text_)
+  check(R.bar.more.said == "Last call 6" and R.bar.text.said == "2 in, last call 6", "six left: " .. R.bar.text.said)
   _G.__now = GetTime() + 6.1 runTimers()
   check(Game.state == "ROLL" and R.bar.more.said == "Call the 2 missing", "then the rolls, and the key calls the missing: " .. tostring(R.bar.more.said))
   SlashCmdList.BISGAMBA("reset")
@@ -331,7 +338,7 @@ if out then
       BiSGambaDB.debts = { { from = l[#l].name, to = l[1].name, amount = 1 } }
       R.Paint() tick(1)
     end
-    fh:write(("room\t%d\t%s\t%s\t%s\n"):format(n, R.status.text_, R.go.said, tostring(R.go.fn ~= nil)))
+    fh:write(("room\t%d\t%s\t%s\t%s\n"):format(n, R.status.said, R.go.said, tostring(R.go.fn ~= nil)))
     local function o(kind, f, extra) local x, y = at(f) fh:write(("%s\t%.1f\t%.1f\t%.1f\t%.1f\t%s\n"):format(kind, x, y, f.w or 0, f.h or 0, extra or "")) end
     if R.felt.shown then
       o("felt", R.felt)

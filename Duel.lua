@@ -80,11 +80,11 @@ end
 function V.Paid(g) return not g.watch and g.state == "DONE" and g.wager > 0 and R.Debt(g.loser, g.winner) == nil end
 
 --- The line at the top of the window.
-function V.Status()
+function V.Line()
   local g = V.Game()
-  if not g then return "" end
-  if g.watch then return ("%s against %s, %s"):format(first(g.first), first(g.foe), V.Stake(g)) end
-  return ("Against %s, %s"):format(first(g.foe), V.Stake(g))
+  if not g then return nil end
+  if g.watch then return { first(g.first) .. " against " .. first(g.foe) .. ", ", { V.Stake(g), "gold" } } end
+  return { "against " .. first(g.foe) .. ", ", { V.Stake(g), "gold" } }
 end
 
 function V.Ask(foe, start, wager)

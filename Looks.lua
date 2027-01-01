@@ -352,13 +352,15 @@ end
 
 --- Your portal opens behind you and shuts.
 --- How wide the portal may be: from you to the nearer of the window's edge and the rows' names.
+L.UNDER = 44                                               -- where your name and the title under it end
 function L.GateRoom() return 2 * (math.min(L.spot[1], (L.rowsAt or 1000) - L.spot[1]) - 6) end
 function L.Gate()
   local x, y, yard = L.spot[1], L.spot[2], L.spot[3]
+  local most = math.min(3 * yard, 2 * (y - 1.05 * yard - L.UNDER))      -- (never over your name: seen 1 Jan 2027)
   R.Move("looksgate", 2.2, function(k)
     if k >= 1 then return L.gate:Hide() end
     local open = math.min(1, k / 0.2, (1 - k) / 0.2)
-    local s = math.max(1, 3 * yard * open * (2 - open))
+    local s = math.max(1, most * open * (2 - open))
     L.gate:SetSize(math.min(s, L.GateRoom()), s)           -- (as tall as you, and no wider than the place beside the rows)
     L.gate:ClearAllPoints()
     L.gate:SetPoint("CENTER", L.f, "TOPLEFT", x, -(y - 1.05 * yard))

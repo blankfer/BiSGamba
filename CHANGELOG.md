@@ -4,6 +4,7 @@
 
 - **A new table.** Everybody in the round stands around one round table in 3D, looking at the middle. Your roll is a die on the felt in front of you: the best one gold, the worst one red, and the pile of gold in the middle grows with what the round is worth. When it is over, big words say who pays whom, and the gold slides to the winner once it is paid. It fits up to twenty people.
 - **Hi-Lo or Lo-Hi.** In Hi-Lo the highest roll wins and the lowest pays, as always. In Lo-Hi it is the other way round: the lowest wins, the highest pays. Pick it when you open a table; the line in chat says which one it is. `/bisgamba hilo 100` and `/bisgamba lohi 100` do the same.
+- **The line at the top says what is going on.** Who is in, the last call counting down, who rolled what, who everybody is waiting for, who owes whom. Only the words that change roll over. The small bar says it too.
 - **People step out of a portal** when they type 1 and you have the table open.
 - **The deathroll, face to face.** You and the other one stand big on either side, whoever has to roll is lit, and the number to roll is the biggest thing between you. It is the second tab of the window.
 - **A deathroll goes through chat**, so nobody needs the addon for it: "Deathroll 500g, Brakka: type 1 to accept", a 1, real rolls, and one line at the end that says who owes whom. If the other one has not rolled for a minute you can call it off.

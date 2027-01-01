@@ -171,32 +171,52 @@ function R.MoreOf(page)
 end
 
 --- The line at the top: what is going on, in one short sentence.
-function R.Status()
-  if R.aside and now() < R.aside.till then return R.aside.text, R.aside.colour end
-  return R.StatusOf(R.tab)
+--- In pieces, for the line that rolls (Glass.lua's G.Line; Arn, 1 Jan 2027, picked ROLLED: "waiting on ..."): only the piece that is different
+--- moves, so what changes stands in a piece of its own. The same sentence as plain words, for the phone and the terminal: R.StatusOf.
+--- `few` = there is little room (the one-line window): names only when one is missing.
+function R.Line(few)
+  if R.aside and now() < R.aside.till then return { { R.aside.text, R.aside.colour } } end
+  local news = R.News()
+  if news and (Game.state == "ROLL" or Game.state == "TIE") and R.tab ~= "DEATHROLL" then
+    local best, worst = R.Ends()
+    return { { first(news.name) == first(me()) and "you" or first(news.name) }, " rolled ", { news.roll, best and best.name == news.name and "good" or worst and worst.name == news.name and "warn" or "gold" } }
+  end
+  return R.LineOf(R.tab, few) or { "nobody is playing" }
 end
-function R.StatusOf(page)
-  if page == "DEATHROLL" then return G.Duel.Status() end
-  local s, n = Game.state, #Game.order
+--- nil = nothing is going on. Its second answer: good or bad for you, or something to wait for.
+function R.LineOf(page, few)
+  if page == "DEATHROLL" then return G.Duel.Line() end
+  local s, n, mine = Game.state, #Game.order, me()
   if s == "JOIN" then
     local left = Game.Countdown()
-    if left then return ("%d in, rolls in %d"):format(n, math.ceil(left)), "gold" end
-    return n .. " in"
+    if left then return { { n, "gold" }, " in, last call ", { math.ceil(left), "gold" } }, "gold" end
+    return { K.Gold(Game.max) .. (Game.lohi and " Lo-Hi, " or " Hi-Lo, "), { n, "gold" }, " in" }
   elseif s == "ROLL" or s == "TIE" then
     local miss = Game.Missing()
-    if #miss == 1 then return first(miss[1]) .. " still has to roll" end
-    return #miss > 0 and #miss .. " still to roll" or "Everybody rolled"
+    if #miss == 0 then return { "everybody rolled" } end
+    local tie = s == "TIE" and "a tie, " or ""
+    if #miss > (few and 1 or R.BYNAME) then return { tie == "" and "roll now, " or tie, { #miss, "gold" }, " to go" } end
+    local who = {}
+    for i, name in ipairs(miss) do who[i] = name == mine and "you" or first(name) end
+    return { tie .. "waiting on ", { table.concat(who, ", "), "gold" } }
   elseif s == "DONE" and Game.result then
-    local r, mine = Game.result, me()
-    if R.Paid() then return "Paid" end
-    if r.winner == mine then return ("%s owes you %s"):format(first(r.loser), K.Gold(r.amount)), "good" end
-    if r.loser == mine then return ("You owe %s %s"):format(first(r.winner), K.Gold(r.amount)), "warn" end
-    return "Round over"
-  elseif s == "DONE" then return "Round over" end
-  local owes, owed = Ledger.Net(me())
-  if owes > 0 then return "You owe " .. K.Gold(owes), "warn" end
-  if owed > 0 then return "You get " .. K.Gold(owed), "good" end
-  return ""
+    local r, paid = Game.result, R.Paid()
+    local loser, winner = r.loser == mine and "you" or first(r.loser), r.winner == mine and "you" or first(r.winner)
+    if paid then return { loser .. " paid ", { K.Gold(r.amount), "good" } }, "good" end
+    local tone = r.winner == mine and "good" or r.loser == mine and "warn" or nil
+    return { loser .. (loser == "you" and " owe " or " owes ") .. winner .. " ", { K.Gold(r.amount), tone or "gold" } }, tone
+  elseif s == "DONE" then return { "round over" } end
+  local owes, owed = Ledger.Net(mine)
+  if owes > 0 then return { "you owe ", { K.Gold(owes), "warn" } }, "warn" end
+  if owed > 0 then return { "you get ", { K.Gold(owed), "good" } }, "good" end
+end
+R.BYNAME = 2                                               -- so few missing, and they are called by name
+function R.StatusOf(page)
+  local line, tone = R.LineOf(page)
+  if not line then return "" end
+  local out = {}
+  for i, p in ipairs(line) do out[i] = tostring(type(p) == "table" and p[1] or p) end
+  return (table.concat(out):gsub("^%l", string.upper)), tone
 end
 
 --- The kind of round, in words.
@@ -387,7 +407,7 @@ end
 function R.Build()
   if R.f then return R.f end
   local GL = T.Glass
-  local f = GL.Window{ name = "BiSGambaRoom", w = R.W, h = R.H, min = { 560, 400 }, title = "|cffffcb3fBiS>|r Gamba", night = true,
+  local f = GL.Window{ name = "BiSGambaRoom", w = R.W, h = R.H, min = { 560, 400 }, title = "|cffffcb3fBiS>|r", says = true, night = true,
     place = function(p) db().room = p end,
     size = function() if R.f then R.camOf = nil R.Paint() end end,
     show = function() if R.f then R.Paint() end end }
@@ -400,8 +420,10 @@ function R.Build()
     fn = function() G.Looks.Toggle() end })
   R.looks:SetPoint("RIGHT", R.opt, "LEFT", -2, 0)
   R.less:SetPoint("RIGHT", R.looks, "LEFT", -2, 0)
-  R.status = words(f.head, 13, "dim", "RIGHT")
-  R.status:SetPoint("RIGHT", R.less, "LEFT", -10, 0)
+  R.status = f.line                                        -- (it says what the game is doing; the words are R.Line's)
+  R.status:ClearAllPoints()
+  R.status:SetPoint("LEFT", f.title, "RIGHT", 6, 0)
+  R.status:SetPoint("RIGHT", R.less, "LEFT", -6, 0)
 
   local room = CreateFrame("Frame", nil, f.body)
   R.room = room
@@ -635,8 +657,7 @@ function R.BuildBar()
   b.max:SetPoint("RIGHT", b.x, "LEFT", -4, 0)
   b.go = GL.Key(b, { w = 110, h = 30, size = 13, word = "", fit = true, night = true, fn = function(self) if self.fn then self.fn() end end })
   b.go:SetPoint("RIGHT", b.max, "LEFT", -6, 0)
-  b.text = words(b, 13, "ink", "LEFT")
-  b.text:SetPoint("LEFT", b, "LEFT", 14, 0)
+  b.text = GL.Line(b, 13, { night = true })
   b.more = GL.Key(b, { w = 60, h = 28, size = 12, word = "", fit = true, night = true, fn = function(self) if self.fn then self.fn() end end })
   b.more:SetPoint("RIGHT", b.go, "LEFT", -6, 0)
   return b
@@ -666,23 +687,21 @@ end
 
 --- The words and keys: what may change without anybody moving.
 function R.PaintHead()
-  local text, colour = R.Status()
   local word, on, fn = R.Next()
   local gold = { word = word, fn = fn, off = not on }
   if R.bar and R.bar:IsShown() then
-    if text == "" then text = "No table open" end
-    R.bar.text:SetText(text)
-    T.Glass.Wear(R.bar.text, "ink", colour or "ink", nil, true)
     setKey(R.bar.go, gold, true)
     local one
     for _, k in ipairs(R.More()) do if k.small then one = one or k end end
     if one then setKey(R.bar.more, one) else R.bar.more:Hide() end
+    R.bar.text:ClearAllPoints()
+    R.bar.text:SetPoint("LEFT", R.bar, "LEFT", 14, 0)
     R.bar.text:SetPoint("RIGHT", one and R.bar.more or R.bar.go, "LEFT", -8, 0)
+    R.bar.text:Say(R.Line(true))
   end
   if not (R.f and R.f:IsShown()) then return end
   for _, b in ipairs(R.switches) do b:Paint() end
-  R.status:SetText(text)
-  T.Glass.Wear(R.status, "ink", colour or "dim", nil, true)
+  R.status:Say(R.Line())
   setKey(R.go, gold, true)
   local more = R.More()
   for i, b in ipairs(R.more) do if more[i] then setKey(b, more[i]) else b:Hide() end end
@@ -1356,7 +1375,19 @@ function R.Say(text, colour)
   R.Wake()
 end
 
+--- A roll is said at the top too, once its die has landed; rolls that come on top of each other: each for a moment, the newest stays.
+R.NEWS = { least = 0.6, hold = 1.6 }
+function R.News()
+  local n, t = R.newsNext, now()
+  if n and t >= n.from then R.news, R.newsNext = n, nil end
+  return R.news and t >= R.news.from and t < R.news.till and R.news or nil
+end
 function R.OnRoll(name, roll)
+  local wait = R.Cards(#Game.order) and 0 or R.FLY
+  local at = R.news and math.max(now() + wait, R.news.from + R.NEWS.least) or now() + wait
+  local one = { name = name, roll = roll, from = at, till = at + R.NEWS.hold }
+  if R.news and now() < R.news.till then R.newsNext = one else R.news, R.newsNext = one, nil end
+  for _, t in ipairs({ one.from, one.till }) do K.After(t - now() + 0.02, function() if R.news == one or R.newsNext == one then R.PaintHead() end end) end
   R.Paint()
   if R.Cards(#Game.order) then return end
   local worth = Game.Worth(roll)

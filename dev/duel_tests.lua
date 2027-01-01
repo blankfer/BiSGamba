@@ -112,7 +112,7 @@ clean()
 R.Paint()
 local debts = #BiSGambaDB.debts
 from("Dps2", "DRLIVE", "Dps2:dr20", "Dps1", "500", "500", "A", "-")
-check(R.tab == R.DUEL and R.status.text_ == "Dps2 against Dps1, 500g" and V.sub.text_ == "waiting for Dps1", "window open, nothing going on: it turns to the duel - " .. R.status.text_)
+check(R.tab == R.DUEL and R.status.said == "Dps2 against Dps1, 500g" and V.sub.text_ == "waiting for Dps1", "window open, nothing going on: it turns to the duel - " .. R.status.said)
 check(R.go.fn == nil and more("Your own"), "nothing to press but a duel of your own")
 from("Dps2", "DRLIVE", "Dps2:dr20", "Dps1", "500", "500", "P", "312,207")
 tick(1)
@@ -162,7 +162,7 @@ check(D.Claims(third) and not D.Claims("Dps2"), "a 1 that answers a duel elsewhe
 clean()
 D.Challenge("Dps2", 500, 500) fire("CHAT_MSG_RAID", "1", "Dps2")
 R.Small(true)
-check(R.bar.go.said == "Roll 500" and R.bar.text.text_ == "Against Dps2, 500g", "in one line too: " .. R.bar.go.said)
+check(R.bar.go.said == "Roll 500" and R.bar.text.said == "against Dps2, 500g", "in one line too: " .. R.bar.go.said)
 R.Small(false)
 -- a fresh opener is told
 local c0 = #X.addon()
@@ -194,7 +194,7 @@ if out then
       D.People = function() local l = {} for i, n in ipairs(G.Table.DEMO_NAMES) do l[i] = { name = n .. " Emberfall", class = "MAGE", online = i ~= 3 } end return l end
     end
     R.Paint() tick(1)
-    fh:write(("page\t%s\t%s\t%s\t%s\n"):format(how, tostring(R.status.text_), R.go.said, tostring(R.go.fn ~= nil)))
+    fh:write(("page\t%s\t%s\t%s\t%s\n"):format(how, tostring(R.status.said), R.go.said, tostring(R.go.fn ~= nil)))
     for _, b in ipairs(R.more) do if b.shown then fh:write(("more\t%s\n"):format(b.said)) end end
     local function o(kind, f, ...) local p = f.points and f.points[#f.points] if f.shown ~= false and p then fh:write(table.concat({ kind, p.x or 0, -(p.y or 0), f.w or 0, f.h or 0, ... }, "\t") .. "\n") end end
     o("lit", V.lit)
