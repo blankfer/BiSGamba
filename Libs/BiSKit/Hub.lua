@@ -97,6 +97,14 @@ function Hub.Say(v)
   end
   return nil
 end
+-- OURS, AND ANYBODY'S: the same labels. Whoever is not in this list brings no colours, pictures or links, on no device.
+Hub.OURS = Hub.OURS or {}
+for _, o in ipairs({ "BiSTools", "BiSHealing", "BiSMemories", "BiSGuild", "BiSGamba", "Nebbinator", "BiSShell", "BiSGuides", "BiSDeck", "BiSProbe", "BiSTheme" }) do Hub.OURS[o] = true end
+function Hub.Ours(owner) return Hub.OURS[owner] or false end
+function Hub.Clean(v, most)
+  if type(v) ~= "string" then return v end
+  return (v:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|[TAHhtnK].-|[tah]", ""):gsub("[|%c]", " "):sub(1, most or 60))
+end
 --- The longest way to say it that fits: itself, its short form, without the little words, cut.
 function Hub.Fit(d, most)
   local w = tostring(d.word or "")
@@ -106,6 +114,12 @@ function Hub.Fit(d, most)
   if #s <= most then return s end
   s = s:sub(1, most)
   return (s:match("^(.+) %S*$")) or s
+end
+--- A heading somebody wrote in capitals, as a sentence: whether headings are in capitals is the device's to say.
+function Hub.Heading(s)
+  s = tostring(s or "")
+  if #s > 3 and s == s:upper() and s:find("%u%u") then return s:sub(1, 1) .. s:sub(2):lower() end
+  return s
 end
 --- A line under something: whole, or its first sentence, or cut at a word. The device shows the rest where it shows more (`why`).
 function Hub.Under(s, most)
@@ -182,6 +196,7 @@ function Hub.Meet(dev, app, page)
     for _, k in ipairs({ "what", "note" }) do
       if type(o[k]) == "string" then local s = Hub.Under(o[k], room.what) if s ~= o[k] then o.why, o[k] = o[k], s end end
     end
+    if t.is == "head" then o.word = Hub.Heading(t.word) end
     o.say, o.own = Hub.Say(t.value)
     if t.is == "debt" then o.say = Hub.Say({ gold = t.gold or 0 }) end
     out.things[#out.things + 1] = o
@@ -198,10 +213,106 @@ function Hub.Meet(dev, app, page)
   end
   for _, t in ipairs(ask("things") or {}) do if type(t) == "table" then put(t) end end
   if #out.things == 0 then out.empty = ask("empty") end
+  if not Hub.Ours(app.owner) then
+    for _, k in ipairs({ "title", "under", "words", "wait", "empty" }) do out[k] = Hub.Clean(out[k], k == "empty" and 400 or 60) end
+    for _, l in ipairs({ out.facts, out.things, out.more }) do
+      for _, t in ipairs(l) do for k, v in pairs(t) do if type(v) == "string" and k ~= "is" then t[k] = Hub.Clean(v, k == "what" and 120 or 60) end end t.icon = nil end
+    end
+  end
+  return out
+end
+--- Its settings as one list of things, each group under its heading.
+function Hub.Sets(dev, app)
+  return Hub.Meet(dev, app, { key = "settings", things = function()
+    local out = {}
+    for _, g in ipairs(Hub.Settings(app)) do
+      out[#out + 1] = { is = "head", word = g.name }
+      for _, t in ipairs(g.things or {}) do out[#out + 1] = t end
+    end
+    return out
+  end }).things
+end
+
+-- ROWS ------------------------------------------------------------------------------------------------------------------------
+-- What the phone and the laptop draw alike: { text, sub, right, ink, tint, pic, coords, mark, act, side, sw, less, more, seg, head, tip }. What a page looks
+-- like there is the device's own; a device of another kind (a terminal) reads the things themselves.
+--   o = { caps = headings and keys in capitals, pic = fn(class) -> picture, coords, go = fn(page's key), open = fn(page) }
+Hub.INK = { good = "good", bad = "warn", wait = "gold", you = "accent", quiet = "ink2", gold = "gold" }
+local INK = Hub.INK
+local function Cap(s) s = tostring(s or "") return s:sub(1, 1):upper() .. s:sub(2):lower() end
+Hub.Cap = Cap
+--- A deed as a button, or nil when it cannot be pressed.
+function Hub.Key(d, o)
+  if not d or not d.fn then return nil end
+  return { word = o.caps and d.word:upper() or d.word, tip = d.why, peek = d.looks, fn = function() d.fn() if d.go and o.go then o.go(d.go) end end }
+end
+function Hub.Rows(app, things, o)
+  local function caps(s) s = tostring(s or "") return o.caps and s:upper() or s end
+  local ROW = {}
+  function ROW.person(t)
+    local pic, co
+    if not t.place and o.pic then pic, co = o.pic(t.class) end
+    local cls = t.class and Cap(t.class)
+    local note = t.note or t.won and "won" or t.lost and "lost" or t.you and not t.place and "you" or nil
+    return { text = t.you and t.place and "You" or t.name, pic = pic, coords = co, mark = not pic and t.place and tostring(t.place) or nil, sub = cls and note and cls .. ", " .. note or note or cls,
+      tint = t.won and "good" or t.lost and "warn" or t.you and t.place and "accent" or not t.place and t.class or nil, right = t.say, ink = INK[t.tone or t.own] or "ink2" }
+  end
+  function ROW.debt(t) return { text = Hub.Owes(t), sub = t.note, right = t.say, ink = t.you == "owe" and "warn" or t.you == "get" and "good" or "ink2" } end
+  function ROW.head(t) return { head = true, text = caps(t.word), right = t.say or "" } end
+  function ROW.line(t) return { text = tostring(t.word or ""), sub = t.note, right = t.say, ink = INK[t.tone or t.own] or "ink2" } end
+  function ROW.deed(t) return { text = t.word, sub = t.what, flush = true } end
+  function ROW.switch(t)
+    local is = t.get() and true or false
+    return { text = t.word, sub = t.what, flush = true, sw = is, right = is and "ON" or "OFF", ink = is and "good" or "dim", act = { word = "switch", chip = true, peek = true, fn = function() t.set(not is) end } }
+  end
+  function ROW.step(t)
+    return { text = t.word, sub = t.what, flush = true, right = Hub.Say(t.get()) or "-", ink = "gold", less = { word = "-", peek = true, fn = function() t.set(-1) end }, more = { word = "+", peek = true, fn = function() t.set(1) end } }
+  end
+  function ROW.choice(t)
+    local names, is, v = {}, nil, t.get()
+    for i, c in ipairs(t.choices) do names[i] = c[2] if c[1] == v then is = i end end
+    return { text = t.word, sub = t.what, flush = true, card = t.word, seg = { values = names, at = is, pick = function(i) t.set(t.choices[i][1]) end } }
+  end
+  --- AN ORDER MADE BY HAND: what is in stands numbered (a press takes it out, UP moves it), the rest under it. (No drag yet.)
+  local function picks(t, out)
+    local function pic(x)
+      if x.icon then return x.icon end
+      if x.item and C_Item and C_Item.GetItemIconByID then return Hub.Ask(app, "item", C_Item.GetItemIconByID, x.item) end
+      if x.spell and C_Spell and C_Spell.GetSpellTexture then return Hub.Ask(app, "spell", C_Spell.GetSpellTexture, x.spell) end
+    end
+    out[#out + 1] = { head = true, text = caps(t.word), right = t.most and #t.chosen .. " of " .. t.most or tostring(#t.chosen) }
+    for i, x in ipairs(t.chosen) do
+      out[#out + 1] = { text = x.name, pic = pic(x), mark = not pic(x) and tostring(i) or nil, right = pic(x) and tostring(i) or nil, tip = "Press: out of the list", act = { word = "take out", peek = true, fn = function() t.take(x.key) end },
+        side = i > 1 and { word = caps("Up"), peek = true, fn = function() t.place(x.key, i - 1) end } or nil }
+    end
+    if #t.rest > 0 then out[#out + 1] = { head = true, text = caps("Not in it"), right = "" } end
+    local full = t.most and #t.chosen >= t.most
+    for _, x in ipairs(t.rest) do
+      out[#out + 1] = { text = x.name, pic = pic(x), mark = not pic(x) and "+" or nil, tint = full and "dim" or nil, act = not full and { word = "put in", peek = true, fn = function() t.place(x.key, #t.chosen + 1) end } or nil }
+    end
+  end
+  local out = {}
+  for _, t in ipairs(things) do
+    local ok, r
+    if t.is == "picks" then ok, r = pcall(picks, t, out) else ok, r = pcall(ROW[t.is] or ROW.line, t) end
+    if not ok then Hub.Ask(app, "a " .. tostring(t.is), function() error(r, 0) end)
+    elseif t.is ~= "picks" then
+      local open = t.opens and { word = "open", peek = true, fn = function() local p = Hub.Ask(app, "opens", t.opens) if type(p) == "table" then p.key = p.key or "opened" o.open(p) end end }
+      local key = Hub.Key(t.key, o)
+      r.tip = r.tip or t.why
+      if open then r.act, r.side = open, key elseif key then r.act, r.verb = key, key.word end
+      out[#out + 1] = r
+    end
+  end
   return out
 end
 function Hub.Now(app) local n = Hub.Ask(app, "now", app.now) return type(n) == "table" and n or {} end
-function Hub.Pages(app) local p = Hub.Ask(app, "pages", app.pages) return type(p) == "table" and p or {} end
+--- Its pages. None given = one: what stands right in the app (things, facts, empty, under), with its `now`.
+function Hub.Pages(app)
+  local p = Hub.Ask(app, "pages", app.pages)
+  if type(p) == "table" and #p > 0 then return p end
+  return { { key = "only", name = app.name, now = true, under = app.under, facts = app.facts, things = app.things, empty = app.empty } }
+end
 function Hub.Settings(app) local p = Hub.Ask(app, "settings", app.settings) return type(p) == "table" and p or {} end
 
 -- TELL AND LISTEN -------------------------------------------------------------------------------------------------------------
