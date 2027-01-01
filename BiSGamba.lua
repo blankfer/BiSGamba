@@ -363,8 +363,8 @@ end
 -- saved variables
 ----------------------------------------------------------------------------
 local defaults = {
-  wager = 100, payDiff = true, autoJoin = false, announce = true, grace = 3, dbver = 8, boardScope = "guild",
-  scale = 1, view = "3d", portrait = 0.75, zoom = 0, z = 0, minimapAngle = 200, minimap = true, autoOpen = false, remind = 30, whisper = false, autoCopy = true, lastCall = 10, sound = false, soundChannel = "SFX", voice = "auto", neverOpen = false,
+  wager = 100, payDiff = true, autoJoin = false, announce = true, grace = 3, dbver = 9, boardScope = "guild",
+  scale = 1, view = "3d", portrait = 0.75, zoom = 0, z = 0, minimapAngle = 200, minimap = true, autoOpen = false, remind = 0, whisper = false, autoCopy = true, lastCall = 10, sound = false, soundChannel = "SFX", voice = "auto", neverOpen = false,
   combat = true,       -- hide the window while you are in combat
   users = {},          -- [name] = when we last heard their addon
   tradeDelay = 1.2, npc = {}, wisp = WISP,
@@ -429,6 +429,10 @@ local function InitDB()
   -- the cues started out on the master channel, which talks over everything;
   -- they belong with the rest of the game's effects
   if ver < 6 and db.soundChannel == "Master" then db.soundChannel = "SFX" end
+  -- THE HOST CALLS THE MISSING NOW (Arn, 31 Dec 2026: "buttons for the host to call for those that have not
+  -- rolled"), so the line that came by itself after 30 seconds is off. 30 was the old default written into
+  -- everyone's save; a number somebody picked stays.
+  if ver < 9 and tonumber(db.remind) == 30 then db.remind = 0 end
   db.dbver = defaults.dbver
   Rebuild()
   G.db = db
@@ -537,6 +541,11 @@ local function Say(text)
   local ch = Channel()
   if not db.announce or not ch then Print(text) return end
   SendChatMessage(text, ch)
+end
+
+--- A word for the host alone: it jumps into the window's own line and never reaches the raid.
+local function Aside(text)
+  if G.UI and G.UI.Event then G.UI:Event(text, "warn") end
 end
 
 ----------------------------------------------------------------------------
@@ -888,20 +897,24 @@ end
 Game = { state = "IDLE", players = {}, order = {}, max = 100, host = nil }
 G.Game = Game
 
---- What this table is called, for people reading chat rather than the window.
-local function GameName() return Game.team and "TEAM ROLL" or "HIGH / LOW" end
+--- THE CHAT IS THE RECORD (Arn, 31 Dec 2026). Most people at the table have no addon, so the chat is where a
+--- round stands written: what was opened, every 1, who was in when the door shut, a tie, who never rolled, who
+--- owes whom. Those lines stay, as short as they can be. Anything else - a wrong range, a second roll, a 1 that
+--- came too late, the ten seconds' warning - is for the host's own window (Aside), never for the raid.
+local function Opening()
+  return ("Gamba %s%s, %s: type 1 to join"):format(Gold(Game.max), db.payDiff and "" or " flat",
+    Game.team and "teams" or "high/low")
+end
 
---- What it costs to lose, in words. With the difference rule the damage depends
---- on the spread, so give the worst case rather than leaving people guessing.
-local function Stakes()
-  if Game.team then
-    return db.payDiff and "each loser pays one winner their share of the gap"
-      or "each loser pays one winner their share of the wager"
+--- Names for a chat line, whole, and never more than the line can hold: the rest is a number.
+local function Names(list)
+  local out, len = {}, 0
+  for i, name in ipairs(list) do
+    len = len + #name + 2
+    if len > 190 then out[#out + 1] = "+" .. (#list - i + 1) .. " more" break end
+    out[#out + 1] = name
   end
-  if db.payDiff then
-    return ("low pays high the gap, up to %s"):format(Gold(Game.max - 1))
-  end
-  return ("low pays high %s flat"):format(Gold(Game.max))
+  return table.concat(out, ", ")
 end
 
 local UI, Trade                             -- defined below
@@ -990,7 +1003,9 @@ function Game.Open(max, team)
   Comm.Send("OPEN", max, Game.team and "T" or "-")
   Sound.Play("open")
   Game.Add(MyName(), true)
-  Say(("BiS Gamba · %s · /roll %d · %s · 1 to join, -1 to leave"):format(GameName(), max, Stakes()))
+  Say(Opening())
+  -- the host's own 1 stands in the chat like everybody's: it is what says they agreed to play
+  if db.announce and Channel() then SendChatMessage("1", Channel()) end
   UI:Refresh()
 end
 
@@ -1007,7 +1022,7 @@ function Game.Countdown()
   return left
 end
 
---- Ten seconds' warning in chat, and the host's own portrait counts it down.
+--- Ten seconds' warning for everyone with the addon, and the host's own portrait counts it down.
 function Game.LastCall(secs)
   if Game.state ~= "JOIN" or not Game.IsHost() then return end
   if Game.Countdown() then Warn("the countdown is already running") return end
@@ -1016,7 +1031,6 @@ function Game.LastCall(secs)
   Game.countdownEnd = GetTime() + secs
   Comm.Send("CALL", secs)
   Sound.Play("call")
-  Say(("BiS Gamba · last call · %ds · %s /roll %d · 1 to join"):format(secs, GameName(), Game.max))
   UI:Refresh()
   local mine = Game.countdownEnd
   After(secs, function()
@@ -1051,9 +1065,6 @@ function Game.Deal()
   local per = Game.Split(Game.max, half)
   if per < 2 then Warn(("/roll %d is too little to share between %d a side"):format(Game.max, half)) return false end
   local wager = per * half
-  if wager ~= Game.max then
-    Say(("BiS Gamba · audible · %d does not split %d ways · the wager is %d"):format(Game.max, half, wager))
-  end
   -- shuffled, then dealt down the middle
   local deck = {}
   for i, name in ipairs(Game.order) do deck[i] = name end
@@ -1079,8 +1090,8 @@ function Game.Deal()
     local s = table.concat(l, ", ")
     return #s > 100 and (s:sub(1, 97) .. "...") or s
   end
-  Say(("BiS Gamba · team A: %s"):format(names("A")))
-  Say(("BiS Gamba · team B: %s"):format(names("B")))
+  Say(("Team A: %s"):format(names("A")))
+  Say(("Team B: %s"):format(names("B")))
   UI:Progress("dealing the sides")
   return true
 end
@@ -1088,6 +1099,7 @@ end
 function Game.StartRolls()
   if Game.state ~= "JOIN" or not Game.IsHost() then return end
   local n = #Game.order
+  local asked = Game.max
   if Game.team then
     if not Game.Deal() then return end
   elseif n < 2 and not db.autoJoin then Warn("need at least two people at the table") return end
@@ -1097,15 +1109,41 @@ function Game.StartRolls()
   Comm.Send("GO")
   -- if I'm a roller, the "you" cue fires when my button lights - don't double up
   if not Game.CanRoll() then Sound.Play("go") end
-  Say(("BiS Gamba · rolls open · %s /roll %d now · %d in"):format(GameName(), Game.max, n))
+  -- this line shuts the door: a 1 typed under it does not count, and anybody can scroll up and see that.
+  -- A wager that did not split evenly is changed here, so it is said here (the audible)
+  Say(("%d in%s: /roll %d now"):format(n, Game.team and Game.teamWager ~= asked
+    and (", %s so it splits evenly"):format(Gold(Game.teamWager)) or "", Game.max))
+  Game.calledAt = nil
   nudged = {}
   Game.Remind()
   UI:Refresh()
 end
 
--- a while into the rolls, name the stragglers in chat (once per phase)
+--- THE HOST CALLS THE MISSING (Arn, 31 Dec 2026: "buttons for the host to call for those that have not
+--- rolled"). One line, their names; then it rests ten seconds, so it can never be leaned on.
+Game.CALL_REST = 10
+function Game.CallRest()
+  local left = Game.calledAt and (Game.calledAt + Game.CALL_REST - GetTime()) or 0
+  return left > 0 and left or nil
+end
+--- How many the host can call for right now; nil when this is not the moment (or not the host).
+function Game.Callable()
+  if not Game.IsHost() or not (Game.state == "ROLL" or Game.state == "TIE") then return nil end
+  local n = #Game.Missing()
+  return n > 0 and n or nil
+end
+function Game.CallMissing()
+  if not Game.Callable() or Game.CallRest() then return false end
+  Game.calledAt = GetTime()
+  Game.Remind(true)
+  After(Game.CALL_REST + 0.1, function() UI:Refresh() end)     -- the button wakes up again
+  UI:Refresh()
+  return true
+end
+
+-- a while into the rolls, name the stragglers in chat (once per phase; off unless somebody sets a time)
 function Game.Remind(now)
-  local secs = tonumber(db.remind) or 30
+  local secs = tonumber(db.remind) or 0
   if secs <= 0 and not now then return end
   local phase = Game.state .. ":" .. tostring(GetTime())
   Game.remindPhase = phase
@@ -1113,10 +1151,7 @@ function Game.Remind(now)
     if not Game.IsHost() or not (Game.state == "ROLL" or Game.state == "TIE") then return end
     local miss = Game.Missing()
     if #miss == 0 then return end
-    local names = {}
-    for i = 1, math.min(8, #miss) do names[i] = miss[i] end
-    if #miss > 8 then names[#names + 1] = "+" .. (#miss - 8) .. " more" end
-    Say(("BiS Gamba · waiting on %s · /roll %d"):format(table.concat(names, ", "), Game.max))
+    Say("Still to roll: " .. Names(miss))
   end
   if now then post() return end
   After(secs, function() if Game.remindPhase == phase then post() end end)
@@ -1156,7 +1191,9 @@ function Game.JoinMe()
   end
   local me = MyName()
   if Game.IsHost() then
-    if Game.players[me] then Game.Remove(me) else Game.Add(me) end
+    local out = Game.players[me] ~= nil
+    if db.announce and Channel() then SendChatMessage(out and "-1" or "1", Channel()) end
+    if out then Game.Remove(me) else Game.Add(me) end
     return
   end
   local ch = Channel()
@@ -1186,11 +1223,11 @@ function Game.OnRoll(name, roll, lo, hi)
     return
   end
   if lo ~= 1 or hi ~= Game.max then
-    -- somebody at the table rolled the wrong range: tell them once, in chat, so no addon is needed
+    -- somebody at the table rolled the wrong range: tell the host once (Aside), who tells them or calls the missing
     if (Game.state == "ROLL" or Game.state == "TIE") and Game.players[name] and not nudged[name] then
       local p = Game.players[name]
       local waiting = (Game.state == "ROLL" and not p.roll) or (Game.state == "TIE" and Game.tied and Game.tied[name] and not p.tieRoll)
-      if waiting then nudged[name] = true; Say(("BiS Gamba · %s rolled /roll %d · table is /roll %d"):format(name, hi, Game.max)) end
+      if waiting then nudged[name] = true; Aside(("%s rolled /roll %d, the table is /roll %d"):format(name, hi, Game.max)) end
     end
     return
   end
@@ -1199,7 +1236,7 @@ function Game.OnRoll(name, roll, lo, hi)
     if not Game.players[name] then return end
     local p = Game.players[name]
     if p.roll then                            -- first roll counts; say so once
-      if not p.rerolled then p.rerolled = true; Say(("BiS Gamba · %s already rolled %d · first roll counts"):format(name, p.roll)) end
+      if not p.rerolled then p.rerolled = true; Aside(("%s rolled again, the first %d counts"):format(name, p.roll)) end
       return
     end
     p.roll = roll
@@ -1210,7 +1247,7 @@ function Game.OnRoll(name, roll, lo, hi)
     if not (Game.tied and Game.tied[name]) then return end
     local p = Game.players[name]
     if p.tieRoll then
-      if not p.rerolledTie then p.rerolledTie = true; Say(("BiS Gamba · %s already rolled %d in the tiebreak · first roll counts"):format(name, p.tieRoll)) end
+      if not p.rerolledTie then p.rerolledTie = true; Aside(("%s rolled again, the first %d counts"):format(name, p.tieRoll)) end
       return
     end
     p.tieRoll = roll
@@ -1245,6 +1282,7 @@ function Game.Check(force)
     if #list < 2 then
       if not force then UI:Refresh() return end     -- lone roller: wait for company
       Warn("not enough rolls to settle")
+      Say(Game.OFF)
       Game.state = "DONE"; Comm.Send("CLOSE"); UI:Refresh(); return
     end
     -- everybody seated has rolled. Hold the door a moment for anyone still typing /roll.
@@ -1272,7 +1310,7 @@ function Game.Check(force)
       list = Sorted("roll")
     end
     if #list < 2 then Warn("not enough rolls to settle"); Game.state = "DONE"; Comm.Send("CLOSE"); UI:Refresh(); return end
-    if Game.team then return Game.SettleTeams() end
+    if Game.team then return Game.SettleTeams(forfeiters) end
     local high, low = list[1].roll, list[#list].roll
     local highs, lows = {}, {}
     for _, p in ipairs(list) do
@@ -1288,7 +1326,6 @@ function Game.Check(force)
       table.sort(forfeiters)
       Game.highName = highs[1]
       if #highs > 1 then return Game.Tie("high", highs) end
-      Say(("BiS Gamba · %s never rolled · forfeit"):format(forfeiters[1]))
       return Game.Settle(highs[1], forfeiters[1])
     end
     if #highs > 1 then return Game.Tie("high", highs) end
@@ -1313,6 +1350,12 @@ function Game.Check(force)
     local want = (Game.tieKind == "high") and list[1] or list[#list]
     local same = {}
     for _, p in ipairs(list) do if p.tieRoll == want.tieRoll then same[#same + 1] = p.name end end
+    -- ended by the host with nobody in it rolling again: there is nothing to roll off, and going round once
+    -- more would never end (31 Dec 2026). The first of them by name stands for the tie.
+    if force and #same > 1 and want.tieRoll == 0 then
+      table.sort(same)
+      want, same = Game.players[same[1]], { same[1] }
+    end
     if #same > 1 then return Game.Tie(Game.tieKind, same) end   -- tied again, go round once more
     if #same == #list and #list > 1 then return Game.Redo("the tiebreak tied too") end
     if Game.tieKind == "high" then
@@ -1322,6 +1365,8 @@ function Game.Check(force)
         local p = Game.players[name]
         if p.roll == Game.low and name ~= want.name then lows[#lows + 1] = name end
       end
+      -- the lowest never rolled: no tiebreak for them, as when there is no tie at the top (31 Dec 2026)
+      if Game.low == 0 then table.sort(lows) return Game.Settle(want.name, lows[1]) end
       if #lows > 1 then return Game.Tie("low", lows) end
       return Game.Settle(want.name, lows[1])
     else
@@ -1330,10 +1375,14 @@ function Game.Check(force)
   end
 end
 
+-- what the record says when people were in and it came to nothing
+Game.OFF = "Gamba called off, nobody owes anything"
+
 --- Wipe the rolls and ask for them again, with the round otherwise untouched.
 function Game.Redo(why)
   if not Game.IsHost() then return end
   settleAt = nil
+  Game.calledAt = nil
   for _, name in ipairs(Game.order) do
     local p = Game.players[name]
     p.roll, p.tieRoll, p.rerolled, p.rerolledTie = nil, nil, nil, nil
@@ -1343,7 +1392,7 @@ function Game.Redo(why)
   Game.high, Game.low = nil, nil
   Comm.Send("REDO")
   Sound.Play("redo")
-  Say(("BiS Gamba · %s · everyone reroll /roll %d"):format(why or "tie", Game.max))
+  Say(("%s: everyone /roll %d again"):format((why or "tie"):gsub("^%l", string.upper), Game.max))
   nudged = {}
   Game.Remind()
   UI:Refresh()
@@ -1351,6 +1400,7 @@ end
 
 function Game.Tie(kind, names)
   Game.state = "TIE"
+  Game.calledAt = nil
   Game.tieKind = kind
   Game.tied = {}
   for _, n in ipairs(names) do
@@ -1362,8 +1412,7 @@ function Game.Tie(kind, names)
   if Game.tied[MyName()] then Sound.Play("tie") end
   nudged = {}
   Game.Remind()
-  Say(("BiS Gamba · %s tie on %d · %s /roll %d to break it"):format(kind, kind == "high" and Game.high or Game.low,
-    table.concat(names, ", "), Game.max))
+  Say(("Tie on %d: %s /roll %d again"):format(kind == "high" and Game.high or Game.low, Names(names), Game.max))
   UI:Refresh()
 end
 
@@ -1423,7 +1472,10 @@ function Game.Settle(winner, loser)
   local guild = GuildFor(winner, loser)
   Comm.Send("DONE", winner, loser, amount, Game.high, Game.low, id, guild or "-")
   Book(id, winner, loser, amount, guild)
-  Say(("BiS Gamba · %s %d over %s %d · %s owes %s %s"):format(winner, Game.high, loser, Game.low, loser, winner, Gold(amount)))
+  -- one line says it all: both rolls (or that there was none), who owes whom, how much
+  local p = Game.players[loser]
+  local low = Game.low == 0 and " never rolled" or (" " .. Game.low .. (p and p.tieRoll == 0 and " and no second roll" or ""))
+  Say(("%s %d, %s%s: %s owes %s %s"):format(winner, Game.high, loser, low, loser, winner, Gold(amount)))
   local me = MyName()
   if me == winner then UI:Event("you win " .. Gold(amount), "good")
   elseif me == loser then UI:Event("you pay " .. Gold(amount), "warn")
@@ -1451,14 +1503,15 @@ function Game.TeamAmount(sW, sL)
 end
 
 --- Everybody rolled: the bigger total wins; a tie rolls again; then each loser pays one winner.
-function Game.SettleTeams()
+function Game.SettleTeams(absent)
   local sA, sB = Game.TeamSum("A"), Game.TeamSum("B")
   if sA == sB then return Game.Redo(("the teams tied at %d"):format(sA)) end
   local W, L = (sA > sB) and "A" or "B", (sA > sB) and "B" or "A"
   local sW, sL = math.max(sA, sB), math.min(sA, sB)
   local amount = Game.TeamAmount(sW, sL)
   Game.winTeam, Game.high, Game.low = W, sW, sL
-  Say(("BiS Gamba · team %s %d over team %s %d · each loser pays %s"):format(W, sW, L, sL, Gold(amount)))
+  Say(("Team %s %d, team %s %d%s: each loser owes %s"):format(W, sW, L, sL,
+    absent and #absent > 0 and (" (%s never rolled)"):format(Names(absent)) or "", Gold(amount)))
   local pairs_ = {}
   for i, w in ipairs(Game.teamList[W]) do
     local l = Game.teamList[L][i]
@@ -1467,11 +1520,11 @@ function Game.SettleTeams()
       local guild = GuildFor(w, l)
       Comm.Send("TDONE", w, l, amount, sW, sL, id, guild or "-")
       Book(id, w, l, amount, guild)
-      pairs_[#pairs_ + 1] = ("%s > %s"):format(Bare(l), Bare(w))
+      pairs_[#pairs_ + 1] = ("%s to %s"):format(Bare(l), Bare(w))
     end
   end
   local s = table.concat(pairs_, ", ")
-  Say(("BiS Gamba · who pays whom: %s"):format(#s > 200 and (s:sub(1, 197) .. "...") or s))
+  Say(("Who pays: %s"):format(#s > 200 and (s:sub(1, 197) .. "...") or s))
   local me = MyName()
   local mine = Game.teamOf[me]
   UI:Progress("adding up the sides", 1)
@@ -1486,7 +1539,10 @@ function Game.End()
     return
   end
   if Game.state == "ROLL" or Game.state == "TIE" then Game.Check(true)
-  elseif Game.state == "JOIN" then Game.state = "IDLE"; Game.countdownEnd = nil; Comm.Send("CLOSE"); Say("BiS Gamba · table closed"); UI:Refresh()
+  elseif Game.state == "JOIN" then Game.state = "IDLE"; Game.countdownEnd = nil; Comm.Send("CLOSE")
+    -- somebody else had already said 1: the record has to say that it came to nothing
+    if #Game.order > 1 or (#Game.order == 1 and not Game.players[MyName()]) then Say(Game.OFF) end
+    UI:Refresh()
   else Game.state = "IDLE"; Game.players, Game.order = {}, {}; Comm.Send("CLOSE"); UI:Refresh() end
 end
 
@@ -1509,10 +1565,10 @@ function Game.OnChat(text, sender)
   if Game.state == "JOIN" then
     if joining then Game.Add(name) elseif leaving then Game.Remove(name) end
   elseif (Game.state == "ROLL" or Game.state == "TIE") and (joining or leaving) then
-    -- too late either way, and worth saying so once so they know why
+    -- too late either way; the host hears it once
     if not Game.players[name] and not latecomers[name] then
       latecomers[name] = true
-      Say(("BiS Gamba · sorry %s, the rolls are already out · next round"):format(name))
+      Aside(("%s came too late, the rolls are out"):format(name))
     end
   end
 end
@@ -3128,13 +3184,15 @@ function UI:Build()
 
   local call = SmallButton(f, "last call", 58)
   call:SetPoint("LEFT", start, "RIGHT", 4, 0)
-  call.tip = "Ten seconds' warning in chat, then the rolls start by themselves"
-  call:SetScript("OnClick", function() if not call.off then Game.LastCall() end end)
+  call:SetScript("OnClick", function()
+    if call.off then return end
+    if Game.Callable() then Game.CallMissing() else Game.LastCall() end
+  end)
   self.callBtn = call
 
   local stop = SmallButton(f, "end", 36)
   stop:SetPoint("LEFT", call, "RIGHT", 4, 0)
-  stop.tip = "Settle now with the rolls in, or close the table"
+  stop.tip = "Before the rolls: call it off. After: end it now, and whoever has not rolled loses"
   stop:SetScript("OnClick", function() if not stop.off then Game.End() end end)
   self.endBtn = stop
 
@@ -3792,9 +3850,15 @@ function UI:Refresh()
   self.startBtn:SetWidth(open and (counting and 62 or 66) or 46)
   SetHot(self.startBtn, open or (canOpen and not Game.Active()))
   SetOff(self.startBtn, not canOpen)
-  self.callBtn.text:SetText(counting and ("last call " .. math.ceil(Game.Countdown())) or "last call")
-  SetHot(self.callBtn, open and not counting)
-  SetOff(self.callBtn, not open or counting)
+  -- ONE KEY, TWO MOMENTS: while people join it is the last call; once the rolls are out it calls the missing
+  local missing, rest = Game.Callable(), Game.CallRest()
+  self.callBtn.text:SetText(missing and (rest and "called" or ("call " .. missing .. " missing"))
+    or counting and ("last call " .. math.ceil(Game.Countdown())) or "last call")
+  self.callBtn:SetWidth(missing and 84 or 58)
+  self.callBtn.tip = missing and "Names everybody who has not rolled, once, in chat"
+    or "Ten seconds, then the rolls start by themselves"
+  SetHot(self.callBtn, missing and not rest or open and not counting)
+  SetOff(self.callBtn, missing and rest and true or not missing and (not open or counting))
   SetHot(self.endBtn, running and (s == "ROLL" or s == "TIE"))
   SetOff(self.endBtn, not running)
   SetHot(self.teamBtn, Game.team and Game.Active())
@@ -4320,8 +4384,8 @@ function UI:OptionSections()
         get = function() return db.grace or 3 end, set = function(_, v) Own.grace(v) end,
         show = function() return (db.grace or 3) .. "s" end },
       { kind = "step", label = "straggler reminder", min = 0, max = 120, step = 5,
-        get = function() return db.remind or 30 end, set = function(_, v) Own.remind(v) end,
-        show = function() local r = db.remind or 30; return r == 0 and "off" or (r .. "s") end },
+        get = function() return db.remind or 0 end, set = function(_, v) Own.remind(v) end,
+        show = function() local r = db.remind or 0; return r == 0 and "off" or (r .. "s") end },
     } },
     { title = "ledger", rows = {
       { kind = "seg", label = "board", values = { "guild", "all" },
@@ -4675,8 +4739,8 @@ local function Slash(msg)
     else Warn("usage: /bisgamba paid <who owes> <who is owed>") end
   elseif cmd == "clear" then Ledger.ClearAll(); Print("ledger wiped"); UI:Refresh()
   elseif cmd == "flat" then db.payDiff = not db.payDiff; Print(db.payDiff and "loser pays the difference" or "loser pays the full wager")
-  elseif cmd == "nudge" then Game.Remind(true)
-  elseif cmd == "remind" then db.remind = tonumber(rest) or 30; Print("straggler reminder after " .. db.remind .. "s (0 = off)")
+  elseif cmd == "nudge" then Game.CallMissing()
+  elseif cmd == "remind" then db.remind = tonumber(rest) or 0; Print("straggler reminder after " .. db.remind .. "s (0 = off)")
   elseif cmd == "autojoin" then db.autoJoin = not db.autoJoin; Print("autojoin " .. (db.autoJoin and "on" or "off"))
   elseif cmd == "autocopy" then db.autoCopy = db.autoCopy == false; Print(db.autoCopy and "the amount is selected for you, ready to Ctrl+C" or "click the amount yourself to select it")
   elseif cmd == "whisper" then db.whisper = db.whisper == false; Print(db.whisper and "whispering the balance to people without the addon" or "not whispering on trades")

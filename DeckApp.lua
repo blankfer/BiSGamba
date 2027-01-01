@@ -125,10 +125,12 @@ local function tableKeys()
     if not g then return out end
     if g.state == "JOIN" and seated() and not g.IsHost() then out[#out + 1] = { word = "LEAVE", tip = "Types -1 in group chat", fn = function() g.JoinMe() end } end
     if g.IsHost() and g.state == "JOIN" then
-        out[#out + 1] = { word = "LAST CALL", tip = "Ten seconds' warning in chat, then the rolls start", fn = function() g.LastCall() end }
+        out[#out + 1] = { word = "LAST CALL", tip = "Ten seconds, then the rolls start", fn = function() g.LastCall() end }
         out[#out + 1] = { word = "END", tip = "Close the table", fn = function() g.End() end }
     elseif g.IsHost() and (g.state == "ROLL" or g.state == "TIE") then
-        out[#out + 1] = { word = "SETTLE", tip = "Settle now with the rolls that are in", fn = function() g.End() end }
+        local n, rest = g.Callable(), g.CallRest()
+        if n then out[#out + 1] = { word = rest and "CALLED" or ("CALL " .. n .. " MISSING"), tip = "Names everybody who has not rolled, once, in chat", fn = function() g.CallMissing() end } end
+        out[#out + 1] = { word = "END IT", tip = "End it now: whoever has not rolled loses", fn = function() g.End() end }
     end
     return out
 end

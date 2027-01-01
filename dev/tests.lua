@@ -510,7 +510,7 @@ check(BiSGambaDB.base.Oldtimer and BiSGambaDB.base.Oldtimer.net == 250,
   "and are carried over as the base the rounds build on")
 check(BiSGambaDB.view == "3d", "the dead table view is migrated away - to 3D, the default since dbver 7")
 check(BiSGambaDB.autoJoin == false, "autojoin migrated off")
-check(BiSGambaDB.dbver == 8, "stamped with the current version")
+check(BiSGambaDB.dbver == 9, "stamped with the current version")
 check(BiSGambaDB.soundChannel == "SFX", "the cues moved off the master channel")
 -- FOREVER 1.0 (dbver 8): an EXISTING save keeps what it had - these three were on for it (never stored), and stay on
 check(BiSGambaDB.autoOpen == true and BiSGambaDB.sound == true and BiSGambaDB.whisper == true,
@@ -535,8 +535,8 @@ check(G.ParseRoll("You have learned a new spell.") == nil, "non-roll ignored")
 ---------------------------------------------------------------- round 1: plain high/low
 SlashCmdList.BISGAMBA("start 200")
 check(G.Game.state == "JOIN" and G.Game.max == 200, "table open /200")
-check(said[#said]:find("HIGH / LOW") and said[#said]:find("/roll 200") and said[#said]:find("up to 199g")
-  and said[#said]:find("1 to join"), "the opening line names the game, the range and the stakes: " .. said[#said])
+check(said[#said - 1] == "RAID: Gamba 200g, high/low: type 1 to join", "the opening line: the gold, the game, how to join: " .. said[#said - 1])
+check(said[#said] == "RAID: 1", "and the host's own 1 stands under it, like everybody's: " .. said[#said])
 check(G.UI.frame.shown, "window shown")
 fire("CHAT_MSG_RAID", "1", "Dps2-Dreamscythe")
 fire("CHAT_MSG_RAID", " 1 ", "Kumsecration")
@@ -551,22 +551,33 @@ fire("CHAT_MSG_RAID", "in", "Dps1"); check(G.Game.players.Dps1 ~= nil, "in joins
 G.UI.startBtn.scripts.OnClick()
 check(G.Game.state == "ROLL", "rolling")
 fitsIn(BiSGambaFrame, "the table, rolls out")
--- a roll in the wrong range is ignored, and the person is told once in chat
+-- a roll in the wrong range is ignored; the raid hears nothing, the host's own window says it, once
+local asides, realEvent = {}, G.UI.Event
+G.UI.Event = function(ui, text, colour) asides[#asides + 1] = text; return realEvent(ui, text, colour) end
+check(said[#said] == "RAID: 4 in: /roll 200 now", "the door shuts with one line: who is in, what to roll: " .. said[#said])
+local quiet = #said
 fire("CHAT_MSG_SYSTEM", "Kumlust rolls 99 (1-100)")
-check(G.Game.players.Kumlust.roll == nil, "wrong range ignored")
-check(said[#said]:find("rolled /roll 100 · table is /roll 200"), "wrong range nudge: " .. said[#said])
 fire("CHAT_MSG_SYSTEM", "Kumlust rolls 98 (1-100)")
-check(not said[#said]:find("rolls 98") and select(2, said[#said]:gsub("rolled /roll", "")) == 1, "nudged only once")
-SlashCmdList.BISGAMBA("nudge")
-check(said[#said]:find("waiting on") and said[#said]:find("Dps2"), "nudge names stragglers: " .. said[#said])
+check(G.Game.players.Kumlust.roll == nil, "wrong range ignored")
+check(#said == quiet and #asides == 1 and asides[1]:find("Kumlust rolled /roll 100, the table is /roll 200", 1, true), "wrong range: the host alone hears it, once: " .. tostring(asides[1]))
+-- THE HOST CALLS THE MISSING (Arn, 31 Dec): the key that was the last call, once the rolls are out
+G.UI:Refresh()
+check(strip(G.UI.callBtn.text.text_) == "call 4 missing" and G.UI.callBtn.hot and not G.UI.callBtn.off, "the key counts them: " .. strip(G.UI.callBtn.text.text_))
+G.UI.callBtn.scripts.OnClick()
+check(#said == quiet + 1 and said[#said] == "RAID: Still to roll: Kumlust, Dps2, Kumsecration, Dps1", "one line names them: " .. said[#said])
+check(strip(G.UI.callBtn.text.text_) == "called" and G.UI.callBtn.off, "pressed, it says so and rests")
+G.UI.callBtn.scripts.OnClick(); G.Game.CallMissing(); SlashCmdList.BISGAMBA("nudge")
+check(#said == quiet + 1, "leaning on it says nothing more, nor does the slash command")
+_G.__now = GetTime() + 11
+G.UI:Refresh()
+check(G.UI.callBtn.hot and not G.UI.callBtn.off, "ten seconds later it can be pressed again")
 G.UI.rollBtn.scripts.OnClick()
 check(rolled[#rolled][1] == 1 and rolled[#rolled][2] == 200, "roll button rolls 1-200")
 fire("CHAT_MSG_SYSTEM", "Kumlust rolls 150 (1-200)")
 fire("CHAT_MSG_SYSTEM", "Kumlust rolls 3 (1-200)")
 check(G.Game.players.Kumlust.roll == 150, "first roll counts")
-check(said[#said]:find("already rolled 150 · first roll counts"), "re-roller told: " .. said[#said])
 fire("CHAT_MSG_SYSTEM", "Kumlust rolls 200 (1-200)")
-check(G.Game.players.Kumlust.roll == 150 and select(2, said[#said]:gsub("already rolled", "")) == 1 and not said[#said]:find("200 ·"), "told once, still 150")
+check(G.Game.players.Kumlust.roll == 150 and #said == quiet + 1 and #asides == 2 and asides[2]:find("the first 150 counts", 1, true), "a second roll: the host alone hears it, once: " .. tostring(asides[2]))
 fire("CHAT_MSG_SYSTEM", "Dps2 rolls 20 (1-200)")
 fire("CHAT_MSG_SYSTEM", "Dps1 rolls 180 (1-200)")
 -- CHAT GOES SECRET during a chat lockdown on Forever: the text and the sender arrive as values
@@ -608,7 +619,8 @@ check(G.Game.players.Dps4 == nil, "not even with autojoin on - the table is shut
 SlashCmdList.BISGAMBA("autojoin")
 fire("CHAT_MSG_RAID", "1", "Dps4")
 check(G.Game.players.Dps4 == nil, "and typing 1 does not get them in")
-check(saidHas("the rolls are already out"), "they are told why: " .. tostring(saidHas("already out")))
+check(asides[#asides]:find("came too late", 1, true) and not saidHas("came too late"), "a late 1: the host hears it, the raid does not: " .. tostring(asides[#asides]))
+G.UI.Event = realEvent
 fire("CHAT_MSG_SYSTEM", "Kumsecration rolls 77 (1-200)")
 check(G.Game.state == "ROLL", "grace period holds")
 runTimers()
@@ -884,7 +896,7 @@ fire("CHAT_MSG_SYSTEM", "Kumsecration rolls 7 (1-100)")
 runTimers()
 check(G.Game.state == "ROLL", "an all-square round goes back to rolling, not DONE")
 check(G.Game.players.Kumlust.roll == nil and G.Game.players.Dps2.roll == nil, "everyone's roll is cleared")
-check(saidHas("everybody rolled 7 · everyone reroll /roll 100"), "and it says so: " .. tostring(saidHas("reroll")))
+check(saidHas("^RAID: Everybody rolled 7: everyone /roll 100 again$"), "and it says so: " .. tostring(saidHas("again")))
 check(sent("REDO"), "clients told to reroll")
 check(G.Game.result == nil, "no result was booked")
 -- and the rerolled numbers settle it normally
@@ -1053,7 +1065,59 @@ SlashCmdList.BISGAMBA("end")
 check(G.Game.state == "DONE", "settled on end")
 check(G.Game.result.winner == "Dps2" and G.Game.result.loser == "Kumsecration",
   "the one who never rolled pays, not the low roller: " .. tostring(G.Game.result.loser))
-check(saidHas("never rolled · forfeit") ~= nil, "and it is announced")
+check(said[#said] == "RAID: Dps2 80, Kumsecration never rolled: Kumsecration owes Dps2 80g", "one line: never rolled, who owes whom, how much: " .. said[#said])
+-- two tied at the top and two who never rolled: the tie is rolled off, and the missing get no second chance
+SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 100")
+fire("CHAT_MSG_RAID", "1", "Dps2"); fire("CHAT_MSG_RAID", "1", "Kumsecration"); fire("CHAT_MSG_RAID", "1", "Dps1")
+SlashCmdList.BISGAMBA("go")
+fire("CHAT_MSG_SYSTEM", "Kumlust rolls 80 (1-100)"); fire("CHAT_MSG_SYSTEM", "Dps2 rolls 80 (1-100)")
+SlashCmdList.BISGAMBA("end")
+check(G.Game.state == "TIE" and said[#said] == "RAID: Tie on 80: Dps2, Kumlust /roll 100 again", "a tie says who rolls again: " .. said[#said])
+check(G.Game.Callable() == 2 and not G.Game.CallRest(), "and the host can call those two")
+fire("CHAT_MSG_SYSTEM", "Kumlust rolls 10 (1-100)"); fire("CHAT_MSG_SYSTEM", "Dps2 rolls 90 (1-100)")
+runTimers()
+check(G.Game.state == "DONE" and said[#said] == "RAID: Dps2 80, Dps1 never rolled: Dps1 owes Dps2 80g", "one of the missing pays, no tiebreak between them: " .. said[#said])
+-- a tiebreak nobody rolls: the host ends it, and it ends
+SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 100")
+fire("CHAT_MSG_RAID", "1", "Dps2"); fire("CHAT_MSG_RAID", "1", "Dps1")
+SlashCmdList.BISGAMBA("go")
+fire("CHAT_MSG_SYSTEM", "Kumlust rolls 80 (1-100)"); fire("CHAT_MSG_SYSTEM", "Dps2 rolls 12 (1-100)"); fire("CHAT_MSG_SYSTEM", "Dps1 rolls 12 (1-100)")
+runTimers()
+check(G.Game.state == "TIE", "tied at the bottom")
+SlashCmdList.BISGAMBA("end")
+check(G.Game.state == "DONE" and said[#said] == "RAID: Kumlust 80, Dps1 12 and no second roll: Dps1 owes Kumlust 68g", "ended, and it says why: " .. said[#said])
+-- too few rolls to settle: the record says it came to nothing
+SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 100"); fire("CHAT_MSG_RAID", "1", "Dps2")
+SlashCmdList.BISGAMBA("go"); fire("CHAT_MSG_SYSTEM", "Dps2 rolls 12 (1-100)")
+local owedNow = #BiSGambaDB.debts
+SlashCmdList.BISGAMBA("end")
+check(said[#said] == "RAID: " .. G.Game.OFF and #BiSGambaDB.debts == owedNow, "one roll is no round: " .. said[#said])
+-- a team player who never rolled is named with the result
+SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("team 100")
+for _, n in ipairs({ "Dps2", "Dps1", "Kumsecration" }) do fire("CHAT_MSG_RAID", "1", n) end
+SlashCmdList.BISGAMBA("go")
+local gone = G.Game.teamList.B[2]
+fire("CHAT_MSG_SYSTEM", G.Game.teamList.A[1] .. " rolls 40 (1-50)"); fire("CHAT_MSG_SYSTEM", G.Game.teamList.A[2] .. " rolls 30 (1-50)")
+fire("CHAT_MSG_SYSTEM", G.Game.teamList.B[1] .. " rolls 20 (1-50)")
+SlashCmdList.BISGAMBA("end")
+check(said[#said - 1] == "RAID: Team A 70, team B 20 (" .. gone .. " never rolled): each loser owes 25g", "the team line names who never rolled: " .. said[#said - 1])
+check(said[#said]:find("^RAID: Who pays: .+ to .+, .+ to .+$"), "and who pays whom: " .. said[#said])
+-- twenty missing with long names still fit the 255 letters a chat line can hold
+do
+  local keep = { G.Game.order, G.Game.players, G.Game.state, G.Game.calledAt }
+  local o, p = {}, {}
+  for i = 1, 20 do local n = "Longfirstname Surname" .. i; o[i] = n; p[n] = { name = n } end
+  G.Game.order, G.Game.players, G.Game.state, G.Game.calledAt = o, p, "ROLL", nil
+  check(G.Game.CallMissing() and #said[#said] <= 255 and said[#said]:find("%+%d+ more$"), "twenty long names: " .. #said[#said])
+  G.Game.order, G.Game.players, G.Game.state, G.Game.calledAt = keep[1], keep[2], keep[3], keep[4]
+end
+-- called off: said only when somebody else had already typed a 1
+SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 100")
+local lone = #said
+SlashCmdList.BISGAMBA("end")
+check(#said == lone, "alone at the table, closing it says nothing")
+SlashCmdList.BISGAMBA("start 100"); fire("CHAT_MSG_RAID", "1", "Dps2"); SlashCmdList.BISGAMBA("end")
+check(said[#said] == "RAID: Gamba called off, nobody owes anything", "with somebody in, the record says it came to nothing: " .. said[#said])
 SlashCmdList.BISGAMBA("reset")
 
 ---------------------------------------------------------------- a host who vanishes frees the table
@@ -1119,8 +1183,9 @@ check(chat[#chat]:find("rolls haven't been called yet"), "and says why: " .. las
 check(G.Game.state == "JOIN", "still just open")
 fire("CHAT_MSG_RAID", "1", "Dps2")
 -- last call
+local beforeCall = #said
 G.UI.callBtn.scripts.OnClick()
-check(said[#said]:find("last call · 10s") and said[#said]:find("/roll 100"), "last call announced: " .. said[#said])
+check(#said == beforeCall, "the last call is not a line in the raid's chat: " .. said[#said])
 check(G.Game.Countdown() ~= nil and G.Game.state == "JOIN", "counting down, table still open")
 runTimers(1)                       -- drain the comm queue, leave the countdown ticking
 check(sent("CALL\t10"), "clients told about the countdown")
@@ -1162,8 +1227,8 @@ check(not G.Game.Seated() and G.Game.IsHost() and G.Game.state == "JOIN", "host 
 check(not G.UI.joinBtn.off and G.UI.joinBtn.hot and G.UI.leaveBtn.off, "out: join lights up, leave goes dim")
 fire("CHAT_MSG_RAID", "1", "Dps2"); fire("CHAT_MSG_RAID", "1", "Kumsecration")
 SlashCmdList.BISGAMBA("go")
-check(said[#said]:find("rolls open") and said[#said]:find("HIGH / LOW") and said[#said]:find("/roll 100 now"),
-  "the go line says the rolls are open and what the game is: " .. said[#said])
+check(said[#said] == "RAID: 2 in: /roll 100 now", "the go line counts who is in, without the host who sat out: " .. said[#said])
+check(saidHas("^RAID: %-1$"), "and the host's -1 stands in the chat")
 check(G.Game.state == "ROLL" and G.Game.players.Kumlust == nil, "rolls called without the host at the table")
 check(G.UI.rollBtn.off, "host who sat out cannot roll")
 fire("CHAT_MSG_SYSTEM", "Dps2 rolls 80 (1-100)")
@@ -2428,10 +2493,10 @@ check(select(2, G.Ledger.Net("Kumlust")) == owedMe - gnome, "manual paid")
 SlashCmdList.BISGAMBA("flat")
 check(BiSGambaDB.payDiff == false, "flat toggle")
 SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 250")
-check(said[#said]:find("250g flat"), "flat mode says the full wager: " .. said[#said])
+check(said[#said - 1] == "RAID: Gamba 250g flat, high/low: type 1 to join", "flat mode says the full wager: " .. said[#said])
 SlashCmdList.BISGAMBA("flat")
 SlashCmdList.BISGAMBA("reset"); SlashCmdList.BISGAMBA("start 250")
-check(said[#said]:find("up to 249g"), "difference mode gives the worst case: " .. said[#said])
+check(said[#said - 1] == "RAID: Gamba 250g, high/low: type 1 to join", "difference mode, the plain line: " .. said[#said])
 SlashCmdList.BISGAMBA("flat")
 SlashCmdList.BISGAMBA("start 310")
 fire("CHAT_MSG_RAID", "1", "Dps2")
@@ -2730,7 +2795,7 @@ do
   local before = #said
   SlashCmdList.BISGAMBA("team 101")
   check(G.Game.team and G.Game.state == "JOIN" and G.Game.max == 101, "a team table opens at its wager")
-  check(table.concat(said, "\n", before + 1):find("TEAM ROLL", 1, true), "and says so in chat")
+  check(table.concat(said, "\n", before + 1):find("Gamba 101g, teams: type 1 to join", 1, true), "and says so in chat")
   fire("CHAT_MSG_RAID", "1", "Dps2"); fire("CHAT_MSG_RAID", "1", "Kumsecration")
   check(#G.Game.order == 3, "three in")
   -- A ONE-SECOND BAR WHEN SOMEBODY SITS DOWN (Arn: "a new person joins, a small progress bar fast
@@ -2749,7 +2814,7 @@ do
   check(G.Game.state == "ROLL", "four: the rolls are called")
   check(G.Game.max == 51 and G.Game.teamWager == 102, "101 two ways: the audible makes it 102, everyone rolls 51")
   local heard = table.concat(said, "\n", before + 1)
-  check(heard:find("audible", 1, true) and heard:find("team A:", 1, true) and heard:find("team B:", 1, true),
+  check(heard:find("4 in, 102g so it splits evenly: /roll 51 now", 1, true) and heard:find("Team A:", 1, true) and heard:find("Team B:", 1, true),
         "the audible and both sides are said in chat")
   local A, B = G.Game.teamList.A, G.Game.teamList.B
   check(#A == 2 and #B == 2, "two a side")
@@ -3505,7 +3570,7 @@ do
   local function load(t) BiSGambaDB = t; fire("ADDON_LOADED", "BiSGamba") return BiSGambaDB end
   -- (a) a brand-new install: nothing saved at all
   local f = load(nil)
-  check(f.dbver == 8, "new install: stamped dbver 8")
+  check(f.dbver == 9 and f.remind == 0, "new install: stamped dbver 9, no reminder by itself")
   check(f.autoOpen == false and f.sound == false and f.whisper == false,
         "new install: the pop-up, the sounds and the trade whispers start OFF")
   check(f.announce == true and f.minimap == true and f.combat == true and f.neverOpen == false,
@@ -3522,9 +3587,13 @@ do
   f.sound, f.autoOpen = true, true
   f = load(f)
   check(f.sound == true and f.autoOpen == true, "turned on by the player: still on after a reload")
+  f = load({ dbver = 8, remind = 30 })
+  check(f.remind == 0, "a save with the old 30 second reminder: off now, the host has a key for it")
+  f = load({ dbver = 8, remind = 45 })
+  check(f.remind == 45, "a time somebody picked stays")
   -- (b) an existing save from 1.10 (dbver 7) where the three were never stored (read as on)
   f = load({ dbver = 7, wager = 50, debts = {}, rounds = {}, base = {} })
-  check(f.autoOpen == true and f.sound == true and f.whisper == true and f.dbver == 8,
+  check(f.autoOpen == true and f.sound == true and f.whisper == true and f.dbver == 9,
         "existing save, keys never stored: the pop-up, sounds and whispers stay ON")
   f = load(f)
   check(f.autoOpen == true and f.sound == true and f.whisper == true, "existing save, second load: still on")
