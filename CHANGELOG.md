@@ -13,6 +13,7 @@
 - **Nobody can empty your board or swap it for theirs.** "Reset for everyone" and "take their ledger" are gone. You can still empty your own.
 - **Nothing falls off the end any more.** The board used to forget everything past 400 rounds; now the oldest are added up and stay in the totals.
 - **A result that does not match the rolls in chat is refused**, and so is a debt from a round you never joined.
+- **New:** on the phone of BiS>OS, Gamba now has the deathroll, every option, who wins and how much, and the same buttons as the window.
 - **Fixed:** with many people rolling at once the game refused some of Gamba's messages and they were lost, so other windows could miss a roll. They are sent again now.
 - **Fixed:** a round lost by never rolling did not reach the other players' books. Guild deathrolls were missing from the guild's board.
 - **The team game is gone.** What was won and lost in old team games stays on the board and in the debts.

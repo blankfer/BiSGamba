@@ -70,9 +70,7 @@ sized(718, 420)
 R.Paint()
 
 -- NOTHING OPEN: how much is this round?
-check(R.bets:IsShown() and R.go.said == "Open a table", "nothing open: the wager is asked - " .. tostring(R.go.said))
-R.go.scripts.OnClick(R.go)
-check(R.picking and R.go.said == "Open the table", "the gold key opens it next")
+check(R.bets:IsShown() and R.go.said == "Open the table", "nothing open: the wager is asked, and the gold key opens it with one press - " .. tostring(R.go.said))
 local n0 = #said
 R.bets.keys[2].scripts.OnClick()
 check(BiSGambaDB.wager == 100 and #said == n0, "a square picks the gold, nothing is said")

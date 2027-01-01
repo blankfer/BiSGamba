@@ -11,13 +11,14 @@
 ## X-Category: Raid
 ## X-License: MIT
 
-# BiSKit 7: look motion scene glass talk rez - written by BiSTheme/dev/kit.py put, never by hand
+# BiSKit 8: look motion scene glass talk rez - written by BiSTheme/dev/kit.py put, never by hand
 Libs\BiSKit\Console.lua
 Libs\BiSKit\Motion.lua
 Libs\BiSKit\Scene.lua
 Libs\BiSKit\Options.lua
 Libs\BiSKit\Settings.lua
 Libs\BiSKit\Ask.lua
+Libs\BiSKit\Hub.lua
 Libs\BiSKit\Letters.lua
 Libs\BiSKit\DeckLook.lua
 Libs\BiSKit\Glass.lua
@@ -31,6 +32,6 @@ Table.lua
 Room.lua
 Duel.lua
 Setup.lua
-DeckApp.lua
+Tell.lua
 Studio.lua
 API.lua

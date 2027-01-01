@@ -115,14 +115,16 @@ function R.Paid()
 end
 
 --- THE GOLD KEY: its word, whether it can be pressed, what it does.
-function R.Next()
+--- Of a page (`page` = TABLE, DEATHROLL ...): the window asks for the one it shows, the phone and the others for theirs (Tell.lua).
+function R.Next() return R.NextOf(R.tab) end
+function R.NextOf(page)
   local s, mine = Game.state, me()
   if G.Trade.live then
     local who = K.TradePartner()
     local d = who and R.Debt(mine, who)
     if d then return "Put " .. K.Gold(d.amount) .. " in", true, function() G.Trade.Pay() end end
   end
-  if R.tab == "DEATHROLL" then return G.Duel.Next() end
+  if page == "DEATHROLL" then return G.Duel.Next() end
   if s == "JOIN" then
     if Game.IsHost() then
       return "Call the rolls", #Game.order >= 2, function() Game.StartRolls() end
@@ -137,13 +139,15 @@ function R.Next()
   local owes = Ledger.Owes(mine)
   local d = Game.result and R.Debt(mine, Game.result.winner) or owes[1]
   if d then return ("Pay %s %s"):format(first(d.to), K.Gold(d.amount)), true, function() G.Trade.Pay(d.to) end end
-  if R.picking then return "Open the table", true, function() R.Open() end end
+  if not (IsInGroup and IsInGroup()) then return "Join a group first", false end
+  if R.picking or s == "IDLE" then return "Open the table", true, function() R.Open() end end
   return s == "DONE" and "Next round" or "Open a table", true, function() R.picking = true R.tab = "TABLE" R.Paint() end
 end
 
 --- What else can be done now, left of the gold key: { word, tip, fn, off }.
-function R.More()
-  if R.tab == "DEATHROLL" then return G.Duel.More() end
+function R.More() return R.MoreOf(R.tab) end
+function R.MoreOf(page)
+  if page == "DEATHROLL" then return G.Duel.More() end
   local s, out = Game.state, {}
   local function add(word, tip, fn, off, small) out[#out + 1] = { word = word, tip = tip, fn = fn, off = off, small = small } end   -- small: on the one line too
   if s == "JOIN" then
@@ -169,7 +173,10 @@ end
 --- The line at the top: what is going on, in one short sentence.
 function R.Status()
   if R.aside and now() < R.aside.till then return R.aside.text, R.aside.colour end
-  if R.tab == "DEATHROLL" then return G.Duel.Status() end
+  return R.StatusOf(R.tab)
+end
+function R.StatusOf(page)
+  if page == "DEATHROLL" then return G.Duel.Status() end
   local s, n = Game.state, #Game.order
   if s == "JOIN" then
     local left = Game.Countdown()
@@ -1149,33 +1156,47 @@ local function row(i)
 end
 
 --- The list's lines: { text, mid, gold, colour, dim, key = { word, tip, fn } }.
-function R.Lines()
+--- THE DEBTS AND THE BOARD, as what they are (the kit's Hub.lua says which words there are). This window writes them as lines (R.Lines), the
+--- phone and every other device in its own way: one list for all.
+function R.Things(page)
   local out, mine = {}, me()
-  if R.tab == "DEBTS" then
+  if page == "DEBTS" then
     for _, l in ipairs(UI:DebtLines()) do
       local d = l.debt
       if l.toggle then
-        out[#out + 1] = { text = ("%d between other people"):format(l.n), dim = true, key = { word = UI.showOthers and "Hide" or "Show",
-          fn = function() UI.showOthers = not UI.showOthers R.PaintList() end } }
+        out[#out + 1] = { is = "line", word = ("%d between other people"):format(l.n), tone = "quiet", key = { word = UI.showOthers and "Hide" or "Show", looks = true,
+          fn = function() UI.showOthers = not UI.showOthers UI:Refresh() end } }
       else
         local pay = d.from == mine
-        out[#out + 1] = { gold = K.Gold(d.amount), dim = l.other, colour = pay and "warn" or d.to == mine and "good" or nil,
-          text = pay and "You owe " .. d.to or d.to == mine and d.from .. " owes you" or d.from .. " owes " .. d.to,
-          mid = l.honour and "on their honour" or nil,
-          key = pay and { word = "Pay", tip = "Opens a trade and puts the gold in", fn = function() G.Trade.Pay(d.to) end }
-            or { word = "Paid", tip = "Takes it off the list. Everybody with the addon hears it", fn = function() UI.MarkPaid(d) end } }
+        out[#out + 1] = { is = "debt", from = d.from, to = d.to, gold = d.amount, you = pay and "owe" or d.to == mine and "get" or nil, quiet = l.other, note = l.honour and "on their honour" or nil,
+          key = pay and { word = "Pay", why = "Opens a trade and puts the gold in", fn = function() G.Trade.Pay(d.to) end }
+            or { word = "Paid", why = "Takes it off the list. Everybody with the addon hears it", fn = function() UI.MarkPaid(d) end } }
       end
     end
-    if #out == 0 then out[1] = { text = "Nobody owes anybody", dim = true } end
   else
     for i, e in ipairs(G.Board()) do
       local r = e.r
-      out[#out + 1] = { text = i .. "   " .. (e.name == mine and "You" or e.name), mid = ("%d won, %d lost"):format(r.wins, r.losses),
-        gold = (r.net >= 0 and "+" or "-") .. K.Gold(math.abs(r.net)), colour = r.net >= 0 and "good" or "warn" }
+      out[#out + 1] = { is = "person", place = i, name = e.name, you = e.name == mine or nil, note = ("%d won, %d lost"):format(r.wins, r.losses), value = { change = r.net } }
     end
-    if #out == 0 then out[1] = { text = "Nobody has played a round yet", dim = true } end
+    if #out == 0 then out[1] = { is = "line", word = R.EMPTY.BOARD, tone = "quiet" } end
     local n = G.Witness.Waiting()
-    if n > 0 then out[#out + 1] = { text = n == 1 and "1 more round waits: only one person saw it" or n .. " more rounds wait: only one person saw them", dim = true } end
+    if n > 0 then out[#out + 1] = { is = "line", tone = "quiet", word = n == 1 and "1 more round waits: only one person saw it" or n .. " more rounds wait: only one person saw them" } end
+  end
+  if #out == 0 then out[1] = { is = "line", word = R.EMPTY[page], tone = "quiet" } end
+  return out
+end
+R.EMPTY = { DEBTS = "Nobody owes anybody", BOARD = "Nobody has played a round yet" }
+
+function R.Lines()
+  local out = {}
+  for i, t in ipairs(R.Things(R.tab)) do
+    local key = t.key and { word = t.key.word, tip = t.key.why, fn = t.key.fn }
+    if t.is == "debt" then
+      out[i] = { text = T.Hub.Owes(t), gold = K.Gold(t.gold), dim = t.quiet, colour = t.you == "owe" and "warn" or t.you == "get" and "good" or nil, mid = t.note, key = key }
+    elseif t.is == "person" then
+      local net = t.value.change
+      out[i] = { text = t.place .. "   " .. (t.you and "You" or t.name), mid = t.note, gold = (net >= 0 and "+" or "-") .. K.Gold(math.abs(net)), colour = net >= 0 and "good" or "warn" }
+    else out[i] = { text = t.word, dim = t.tone == "quiet", key = key } end
   end
   return out
 end
