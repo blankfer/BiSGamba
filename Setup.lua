@@ -190,11 +190,11 @@ function P.Toggle(want)
   if want == nil then want = not on end
   if want == on then return end
   if want then
-    P.back, P.small = R.tab ~= "OPTIONS" and R.tab or "TABLE", db().small
+    R.back, P.small = R.tabs and R.tabs[R.tab] and R.tab or R.back or "TABLE", db().small
     R.tab, P.at = "OPTIONS", 0
     if db().small then R.Small(false) else R.Show() end
   else
-    R.tab = P.back or "TABLE"
+    R.tab = R.back or "TABLE"
     if P.small then P.small = nil R.Small(true) else R.Paint() end
   end
 end

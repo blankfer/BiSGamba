@@ -90,6 +90,24 @@ for _, pg in ipairs(Hub.Pages(app)) do
   for _, t in ipairs(m.things) do check(t.is == "line" and t.word ~= "", "an old device: plain lines on " .. pg.key .. ": " .. tostring(t.word)) end
 end
 
+-- THE LOOKS: what you can wear, what is still to come. Nothing to pick where you have only the plain one
+do
+  local L, lw, rw = G.Looks, d.looks, d.rounds
+  d.looks, d.rounds = nil, {} G.Rebuild()
+  p = page("LOOKS")
+  check(not find(p.things, "Die") and find(p.things, "My title") and find(p.things, "Jade die"), "a new player: no row to pick in, the switches, what is to come: " .. words(p.things))
+  d.looks = { rounds = 12, nights = 5, people = {} } for i = 1, 11 do d.looks.people["P" .. i] = true end
+  p = page("LOOKS")
+  local die, left = find(p.things, "Die"), find(p.things, "Moonstone die")
+  check(die and #die.choices == 3 and die.get() == 1, "three dice are yours")
+  die.set(3) check(L.Wears(me, "die") == 3 and find(page("LOOKS").things, "Die").get() == 3, "picked there: worn at the table")
+  check(left and left.say == "11/20 people", "and how far the next one is: " .. tostring(left and left.say))
+  local o = L.Left() local ok = true for i = 2, #o do if o[i].part > o[i - 1].part then ok = false end end
+  check(ok and #o > 3, "the nearest first")
+  find(p.things, "What others wear").set(false) check(L.Mine().others == false, "the switch is the window's own")
+  d.looks, d.rounds = lw, rw G.Rebuild()
+end
+
 -- GAMBA_TELL=<file>: what it says, frozen, to draw a picture of it with BiSTheme/dev/picture.lua (made-up people only)
 local dump = os.getenv("GAMBA_TELL")
 if dump then
@@ -134,6 +152,10 @@ if dump then
   d.debts = { { from = me, to = "Ann", amount = 40, at = 1 }, { from = "Dirk", to = me, amount = 120, at = 1 }, { from = "Edda", to = "Bram", amount = 15, at = 1 } }
   d.stats = { [me] = { net = 1420, wins = 9, losses = 3, games = 41 }, Cora = { net = 310, wins = 5, losses = 4, games = 30 }, Bram = { net = -420, wins = 3, losses = 9, games = 38 }, Dirk = { net = -1310, wins = 2, losses = 11, games = 44 } }
   shot("Debts", "DEBTS") shot("Board", "BOARD")
+  local lw = d.looks
+  d.looks = { rounds = 12, nights = 5, people = {} , wears = { die = 3 } } for i = 1, 11 do d.looks.people["P" .. i] = true end
+  shot("Looks", "LOOKS")
+  d.looks = lw
   D.game = { foe = "Ann", first = me, state = "PLAY", start = 100, max = 8, wager = 100, turn = me, rolls = { { who = me, roll = 61 }, { who = "Ann", roll = 23 }, { who = me, roll = 11 }, { who = "Ann", roll = 8 } } }
   shot("Deathroll", "DEATHROLL")
   D.game = nil

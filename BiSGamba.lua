@@ -625,6 +625,7 @@ function Rebuild()
     if not guildOnly or (rd.g ~= nil and rd.g == myGuild) then Tally(out, rd) end
   end
   db.stats = out
+  G.Titles.Rebuild()
 end
 G.Rebuild = Rebuild
 
@@ -636,8 +637,10 @@ local function TrimRounds()
   local list = {}
   for id, rd in pairs(db.rounds) do list[#list + 1] = { id = id, at = rd.at or 0 } end
   table.sort(list, function(a, b) if a.at == b.at then return a.id < b.id end return a.at > b.at end)
+  local gone = {}
   for i = MAX_ROUNDS - FOLD + 1, #list do
     local rd = db.rounds[list[i].id]
+    gone[#gone + 1] = rd
     Tally(db.base, rd)
     if rd.g then
       db.gbase[rd.g] = db.gbase[rd.g] or {}
@@ -646,6 +649,7 @@ local function TrimRounds()
     db.rounds[list[i].id] = nil
     db.since = math.max(db.since or 0, list[i].at)
   end
+  G.Titles.Fold(gone)
 end
 
 --- Record one round. Returns true when it was new, and "conflict" when we
@@ -674,7 +678,7 @@ G.AddRound = AddRound
 --- Empty OUR board. Debts are left alone - what people owe each other is not a scoreboard. Nobody can do it for
 --- anybody else, and what was before is not taken back from others.
 function G.WipeStats()
-  db.rounds, db.base, db.gbase, db.told, db.stats, db.history = {}, {}, {}, {}, {}, {}
+  db.rounds, db.base, db.gbase, db.told, db.stats, db.history, db.heads = {}, {}, {}, {}, {}, {}, nil
   db.since = Now()
   Rebuild()
 end
@@ -1465,7 +1469,10 @@ local function Book(id, winner, loser, amount, seen)
   if seen then
     rd.s, rd.g = true, GuildFor(winner, loser)
     local have = db.rounds[id]
-    AddRound(id, rd, have ~= nil and not have.s)          -- our own eyes beat what two others told us
+    local before = G.Looks.Have()
+    local people = G.Looks.Rolled()                       -- who really rolled: more than three, and the round counts for the looks
+    rd.n = #people
+    if AddRound(id, rd, have ~= nil and not have.s) then G.Looks.Count(people, before) end     -- our own eyes beat what two others told us
   else G.Witness.Told(id, rd, Game.host) end
   table.insert(db.history, 1, { at = Now(), max = Game.max, high = winner, low = loser,
     amount = amount, rolls = rolls, host = Game.host, id = id })
@@ -1542,7 +1549,7 @@ end
 
 --- Empty our own board, after asking. There is no way to ask anybody else to.
 local function AskToWipe()
-  local text = "Empty your BiS Gamba leaderboard? Only yours, on this computer. Debts are kept."
+  local text = "Empty your BiS Gamba leaderboard? Only yours, on this computer. Titles, win % and crowns start again on your screen. Debts and dice are kept."
   local function go() G.WipeStats() Print("your leaderboard is empty") UI:Refresh() end
   if not StaticPopupDialogs or not StaticPopup_Show then
     Warn(text)
@@ -1625,8 +1632,10 @@ function Game.OnComm(msg, sender)
   if op == "HI" then
     if Game.IsHost() then Game.Replay(sender) end
     if G.Deathroll then G.Deathroll.Replay(sender) end
+    G.Looks.Hello(sender)
     return
   end
+  if op == "LOOK" then return G.Looks.OnComm(sender, parts) end
   if G.Witness.OnComm(op, sender, parts) then return end
   if op == "OPEN" then
     if Game.IsHost() and Game.Active() then
@@ -4195,7 +4204,7 @@ end
 G.SHORT = {
   hid = "hidden", tbl = "table", nag = "nudge", rmnd = "remind", aj = "autojoin", copy = "autocopy",
   tell = "whisper", who = "users", hush = "quiet", size = "scale", snd = "sound", vox = "voice", pop = "popup",
-  cls = "classic", sml = "small", nvr = "neveropen", cmbt = "combat", mini = "minimap", tdbg = "tradedebug", fix = "fixtrade",
+  cls = "classic", sml = "small", look = "looks", nvr = "neveropen", cmbt = "combat", mini = "minimap", tdbg = "tradedebug", fix = "fixtrade",
   scp = "scope", wipe = "wipestats", rnds = "rounds", rbld = "rebuild", hist = "history",
 }
 -- NO SHORT WORD, ON PURPOSE: these destroy at once, with no question asked - a three-letter slip must not wipe the
@@ -4243,6 +4252,7 @@ local function Help()
     "/bisgamba whisper (tell)  toggle whispering the balance to people without the addon",
     "/bisgamba users (who)  who else you have seen running BiS Gamba",
     "/bisgamba autocopy (copy) toggle selecting the amount for you when a trade opens",
+    "/bisgamba looks (look)  your die, your light, your portal, and how to get more",
     "/bisgamba small (sml)  one line for raid nights, and back   |   classic (cls)  the window from before",
     "/bisgamba scale (size) X | zoom X | npc Race 2|3 id",
     "/bisgamba minimap (mini) | fixtrade (fix) | tradedebug (tdbg) | reset",
@@ -4280,6 +4290,9 @@ local function Slash(msg)
   elseif cmd == "classic" and G.Room then
     Own.classic(not db.classic)
     Print(db.classic and "the window from before" or "the round table")
+  elseif cmd == "looks" and G.Room then
+    if db.classic then Own.classic(false) end
+    G.Looks.Toggle()
   elseif cmd == "small" and G.Room then
     if db.classic then Own.classic(false) end
     G.Room.Small(not db.small)
@@ -4566,6 +4579,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
   elseif event == "PLAYER_REGEN_ENABLED" then
     UI:CombatShow()
   elseif event == "GROUP_ROSTER_UPDATE" then
+    G.Looks.Roster()
     -- host gone, or sitting there disconnected: their table is dead, let go of it
     if Game.Remote() then
       -- "connected?" can be a secret on Forever: only a plain false says they dropped (a secret keeps the table)
