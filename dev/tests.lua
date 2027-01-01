@@ -200,7 +200,7 @@ function UnitClass(u) local g = group[u]; if u == "player" then g = group.raid1 
 function UnitRace(u) local g = group[u]; if u == "player" then g = group.raid1 end return g and g.race, g and g.race end
 function UnitSex(u) local g = group[u]; if u == "player" then g = group.raid1 end return g and g.sex or 2 end
 function Ambiguate(n) return (n:gsub("%-Dreamscythe$", "")) end
-local myGuild = "The Heathens"
+local myGuild = "The Lanterns"
 local guildies = { Kumlust = true, Dps2 = true, Kumsecration = true }
 function GetGuildInfo(unit) return myGuild end
 function UnitIsInMyGuild(unit) local n = UnitName(unit); return n ~= nil and guildies[n] == true end
@@ -1488,18 +1488,18 @@ SlashCmdList.BISGAMBA("reset")
 BiSGambaDB.rounds, BiSGambaDB.base, BiSGambaDB.stats, BiSGambaDB.seq = {}, {}, {}, 0
 G.Rebuild()
 -- rounds we saw, played among guildies
-G.AddRound("Kumlust:1", { at = 100, max = 100, winner = "Kumlust", loser = "Dps2", amount = 30, host = "Kumlust", g = "The Heathens" })
-G.AddRound("Kumlust:2", { at = 200, max = 100, winner = "Dps2", loser = "Kumlust", amount = 10, host = "Kumlust", g = "The Heathens" })
+G.AddRound("Kumlust:1", { at = 100, max = 100, winner = "Kumlust", loser = "Dps2", amount = 30, host = "Kumlust", g = "The Lanterns" })
+G.AddRound("Kumlust:2", { at = 200, max = 100, winner = "Dps2", loser = "Kumlust", amount = 10, host = "Kumlust", g = "The Lanterns" })
 check(G.Stat("Kumlust").net == 20 and G.Stat("Kumlust").wins == 1 and G.Stat("Kumlust").losses == 1, "board derived from the rounds")
 -- the same round again changes nothing, however it arrives
-check(G.AddRound("Kumlust:1", { at = 100, max = 100, winner = "Kumlust", loser = "Dps2", amount = 30, g = "The Heathens" }) == false, "a repeat is ignored")
+check(G.AddRound("Kumlust:1", { at = 100, max = 100, winner = "Kumlust", loser = "Dps2", amount = 30, g = "The Lanterns" }) == false, "a repeat is ignored")
 check(G.Stat("Kumlust").net == 20, "and the board does not move")
 -- somebody who was there for a round we missed
 addon = {}
 from("Dps2", "IDS", "Kumlust:1", "Dps2:7", "Kumlust:2")
 runTimers()
 check(sent("NEED\tDps2:7"), "we ask only for the one we lack: " .. tostring(sent("NEED")))
-from("Dps2", "ROUND", "Dps2:7|300|100|Dps2|Kumsecration|45|Dps2|The Heathens")
+from("Dps2", "ROUND", "Dps2:7|300|100|Dps2|Kumsecration|45|Dps2|The Lanterns")
 check(G.Stat("Dps2").net == 25 and G.Stat("Dps2").games == 3 and G.Stat("Kumsecration").net == -45, "the missing round is folded in")
 check(chat[#chat]:find("picked up 1 round"), "and it says so: " .. lastChat())
 -- asked for ours, we hand them over
@@ -1512,10 +1512,10 @@ from("Kumsecration", "NEED", "Kumlust:2")
 runTimers()
 local r = sent("ROUND")
 check(r and r:find("Kumlust:2|") and r:find("|Dps2|Kumlust|10|"), "and post the round itself: " .. tostring(r))
-check(r and r:find("The Heathens"), "with the guild it was played in")
+check(r and r:find("The Lanterns"), "with the guild it was played in")
 -- an unsolicited round we never asked for is ignored: no poisoning our ledger
 local kNet = G.Stat("Kumlust").net
-from("Dps2", "ROUND", "Kumlust:1|100|100|Dps2|Kumlust|999|Kumlust|The Heathens")
+from("Dps2", "ROUND", "Kumlust:1|100|100|Dps2|Kumlust|999|Kumlust|The Lanterns")
 check(G.Stat("Kumlust").net == kNet, "an unsolicited round is ignored - the ledger is not poisoned")
 check(BiSGambaDB.rounds["Kumlust:1"].amount == 30, "and the real round is untouched")
 -- a real round stamps an id and broadcasts it
@@ -1546,7 +1546,7 @@ fire("CHAT_MSG_SYSTEM", "Kumlust rolls 90 (1-100)")
 fire("CHAT_MSG_SYSTEM", "Dps2 rolls 40 (1-100)")
 runTimers()
 local done2 = sent("DONE")
-check(done2 and done2:find("The Heathens"), "the DONE carries the guild: " .. tostring(done2))
+check(done2 and done2:find("The Lanterns"), "the DONE carries the guild: " .. tostring(done2))
 SlashCmdList.BISGAMBA("rounds")
 -- wiping needs to be meant
 SlashCmdList.BISGAMBA("wipestats")
@@ -1560,7 +1560,7 @@ SlashCmdList.BISGAMBA("reset")
 SlashCmdList.BISGAMBA("reset")
 BiSGambaDB.rounds, BiSGambaDB.base, BiSGambaDB.stats, BiSGambaDB.seq = {}, {}, {}, 0
 G.Rebuild()
-G.AddRound("Kumlust:1", { at = 10, max = 100, winner = "Kumlust", loser = "Dps2", amount = 5, host = "Kumlust", g = "The Heathens" })
+G.AddRound("Kumlust:1", { at = 10, max = 100, winner = "Kumlust", loser = "Dps2", amount = 5, host = "Kumlust", g = "The Lanterns" })
 G.UI:Show(); if not G.UI.boardPanel.shown then G.UI:ToggleBoard() end
 check(not G.UI.adoptBtn.shown, "no adopt button when nobody has more than us")
 -- somebody answers a sync with a bigger ledger
@@ -1578,15 +1578,15 @@ acceptPopup(); runTimers(1)
 check(sent("GIVEALL"), "we ask them for the lot")
 check(BiSGambaDB.rounds["Kumlust:1"], "and still keep ours while it is in flight")
 -- a transfer that stops halfway must not destroy what we have
-from("Dps2", "ALL", "Dps2:1|20|100|Dps2|Kumsecration|11|Dps2|The Heathens")
+from("Dps2", "ALL", "Dps2:1|20|100|Dps2|Kumsecration|11|Dps2|The Lanterns")
 from("Dps2", "ALLEND", "9")
 check(BiSGambaDB.rounds["Kumlust:1"], "a short transfer is refused")
 check(chat[#chat]:find("keeping yours"), "and says why: " .. lastChat())
 -- a complete one replaces ours
 G.UI.adoptBtn.scripts.OnClick(); acceptPopup(); runTimers(1)
 from("Dps2", "ALL",
-  "Dps2:1|20|100|Dps2|Kumsecration|11|Dps2|The Heathens",
-  "Dps2:2|30|100|Kumsecration|Dps2|4|Dps2|The Heathens")
+  "Dps2:1|20|100|Dps2|Kumsecration|11|Dps2|The Lanterns",
+  "Dps2:2|30|100|Kumsecration|Dps2|4|Dps2|The Lanterns")
 from("Dps2", "ALLEND", "2")
 check(BiSGambaDB.rounds["Kumlust:1"] == nil, "ours is gone")
 check(BiSGambaDB.rounds["Dps2:1"] and BiSGambaDB.rounds["Dps2:2"], "theirs is in")
@@ -1605,7 +1605,7 @@ SlashCmdList.BISGAMBA("reset")
 ---------------------------------------------------------------- wiping the board for everyone
 SlashCmdList.BISGAMBA("reset")
 BiSGambaDB.rounds, BiSGambaDB.base, BiSGambaDB.stats, BiSGambaDB.seq = {}, {}, {}, 0
-G.AddRound("Kumlust:1", { at = 100, max = 100, winner = "Kumlust", loser = "Dps2", amount = 30, host = "Kumlust", g = "The Heathens" })
+G.AddRound("Kumlust:1", { at = 100, max = 100, winner = "Kumlust", loser = "Dps2", amount = 30, host = "Kumlust", g = "The Lanterns" })
 check(G.Stat("Kumlust").net == 30, "a round on the books")
 -- the button asks before it does anything
 popup = nil; addon = {}
@@ -1617,7 +1617,7 @@ acceptPopup(); runTimers()
 check(next(BiSGambaDB.rounds) == nil and #G.Board() == 0, "then it wipes ours")
 check(sent("WIPE"), "and tells everyone else")
 -- on the other end it is a request, not an order
-G.AddRound("Dps2:2", { at = 100, max = 100, winner = "Dps2", loser = "Kumlust", amount = 40, host = "Dps2", g = "The Heathens" })
+G.AddRound("Dps2:2", { at = 100, max = 100, winner = "Dps2", loser = "Kumlust", amount = 40, host = "Dps2", g = "The Lanterns" })
 popup = nil
 from("Dps2", "WIPE")
 check(popup ~= nil and popup.text:find("Dps2 is resetting"), "a wipe from someone else asks: " .. tostring(popup and popup.text))
@@ -2328,7 +2328,7 @@ end
 ---------------------------------------------------------------- win/lose streaks from the ledger
 SlashCmdList.BISGAMBA("reset")
 BiSGambaDB.rounds = {}; BiSGambaDB.boardScope = "all"
-local function rnd(id, at, w, l, guild) BiSGambaDB.rounds[id] = { at = at, winner = w, loser = l, amount = 10, g = guild or "The Heathens" } end
+local function rnd(id, at, w, l, guild) BiSGambaDB.rounds[id] = { at = at, winner = w, loser = l, amount = 10, g = guild or "The Lanterns" } end
 rnd("s1", 100, "Kumlust", "Dps2")
 rnd("s2", 200, "Kumlust", "Dps1")
 rnd("s3", 300, "Kumlust", "Dps2")
