@@ -125,6 +125,7 @@ function R.NextOf(page)
     if d then return "Put " .. K.Gold(d.amount) .. " in", true, function() G.Trade.Pay() end end
   end
   if page == "DEATHROLL" then return G.Duel.Next() end
+  if G.Others.Asking() then return "Show it here", true, function() R.tab = "TABLE" G.Others.Take() end end
   if s == "JOIN" then
     if Game.IsHost() then
       return "Call the rolls", #Game.order >= 2, function() Game.StartRolls() end
@@ -162,11 +163,14 @@ function R.MoreOf(page)
     local n, rest = Game.Callable(), Game.CallRest()
     if n then add(rest and "Called" or ("Call the " .. n .. " missing"), "Names everybody who has not rolled, once, in the chat", function() Game.CallMissing() end, rest ~= nil, true) end
     add("End it", "Whoever has not rolled loses, and the chat says so", function() Game.End() end)
+  elseif G.Others.Asking() then
+    add("Not this one", "Their game stays in the chat, and you are not asked about it again", function() G.Others.No() end, nil, true)
   elseif R.picking then
     add("Back", "No new table", function() R.picking = nil R.Paint() end)
   elseif #Ledger.Owes(me()) > 0 then
     add("Open a table", "You can pay later: the debt stays in the list", function() R.picking = true R.tab = "TABLE" R.Paint() end)
   end
+  if Game.theirs and Game.Active() then add("Not here", "Takes their game off your table. In the chat it goes on", function() G.Others.No() end) end
   return out
 end
 
@@ -187,6 +191,8 @@ end
 function R.LineOf(page, few)
   if page == "DEATHROLL" then return G.Duel.Line() end
   local s, n, mine = Game.state, #Game.order, me()
+  local theirs = G.Others.Asking()
+  if theirs then return { { first(theirs.host) }, few and " plays in chat, " or " runs a game in chat, ", { K.Gold(theirs.max), "gold" } }, "gold" end
   if s == "JOIN" then
     local left = Game.Countdown()
     if left then return { { n, "gold" }, " in, last call ", { math.ceil(left), "gold" } }, "gold" end
@@ -205,7 +211,7 @@ function R.LineOf(page, few)
     if paid then return { loser .. " paid ", { K.Gold(r.amount), "good" } }, "good" end
     local tone = r.winner == mine and "good" or r.loser == mine and "warn" or nil
     return { loser .. (loser == "you" and " owe " or " owes ") .. winner .. " ", { K.Gold(r.amount), tone or "gold" } }, tone
-  elseif s == "DONE" then return { "round over" } end
+  elseif s == "DONE" then return { Game.theirs and Game.theirs.why and "over, not written down" or "round over" } end
   local owes, owed = Ledger.Net(mine)
   if owes > 0 then return { "you owe ", { K.Gold(owes), "warn" } }, "warn" end
   if owed > 0 then return { "you get ", { K.Gold(owed), "good" } }, "good" end
@@ -220,7 +226,7 @@ function R.StatusOf(page)
 end
 
 --- The kind of round, in words.
-function R.Kind() return (Game.lohi and "Lo-Hi, lowest wins" or "Hi-Lo, highest wins") .. (db().payDiff and "" or ", flat") end
+function R.Kind() return (Game.lohi and "Lo-Hi, lowest wins" or "Hi-Lo, highest wins") .. (Game.Gap() and "" or ", flat") end
 
 --- The big words on the felt: the gold, and under it whose it is.
 function R.Words()

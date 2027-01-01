@@ -458,7 +458,7 @@ assert(#TOC >= 2, "the TOC lists files")
 -- Tell.lua (1 Jan 2027): what Gamba has, said once for every device, after the window, before the API
 -- Studio.lua (12 Dec 2026): BiS Studio's shot list, after every window it stages, before the API that hands it out
 -- Room.lua (31 Dec 2026): the round table, in front of the window from before
-assert(table.concat(TOC, " ", #TOC - 11) == "BiSGamba.lua Witness.lua Deathroll.lua Table.lua Room.lua Duel.lua Setup.lua Looks.lua Titles.lua Tell.lua Studio.lua API.lua",
+assert(table.concat(TOC, " ", #TOC - 12) == "BiSGamba.lua Witness.lua Deathroll.lua Table.lua Room.lua Duel.lua Setup.lua Looks.lua Titles.lua Others.lua Tell.lua Studio.lua API.lua",
   "BiSGamba.lua, then Deathroll.lua, Table.lua, Tell.lua and Studio.lua, then API.lua (BiSGambaAPI) last - it loads after everything it calls")
 for _, f in ipairs(TOC) do
   local fn = assert(loadfile(f), "TOC lists a file that does not exist: " .. f)
@@ -3784,6 +3784,9 @@ assert(loadfile("dev/looks_tests.lua"))({ G = G, check = check, said = function(
 -- THE DEATHROLL, FACE TO FACE (Duel.lua)
 assert(loadfile("dev/duel_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, strip = strip, runTimers = runTimers, addon = function() return addon end,
   rolled = rolled, group = group })
+
+-- SOMEBODY ELSE'S GAME ON OUR TABLE (Others.lua)
+assert(loadfile("dev/others_tests.lua"))({ G = G, check = check, said = function() return said end, print = function() return chat end, fire = fire, from = from, runTimers = runTimers, group = group, raid = function(v) inRaid = v end })
 
 print(("%d checks, %d failed"):format(pass + fail, fail))
 os.exit(fail == 0 and 0 or 1)

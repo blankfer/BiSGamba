@@ -974,7 +974,7 @@ G.Game = Game
 --- owes whom. Those lines stay, as short as they can be. Anything else - a wrong range, a second roll, a 1 that
 --- came too late, the ten seconds' warning - is for the host's own window (Aside), never for the raid.
 local function Opening()
-  return ("Gamba %s%s, %s: type 1 to join"):format(Gold(Game.max), db.payDiff and "" or " flat",
+  return ("Gamba %s%s, %s: type 1 to join"):format(Gold(Game.max), Game.Gap() and "" or " flat",
     Game.lohi and "Lo-Hi, lowest wins" or "Hi-Lo")
 end
 
@@ -1026,6 +1026,7 @@ local function Fresh(max)
   Game.tied, Game.result, Game.highName, Game.tieKind = nil, nil, nil, nil
   Game.high, Game.low = nil, nil
   Game.countdownEnd = nil
+  Game.flat, Game.theirs = nil, nil          -- flat: what this table pays by; theirs: a game read from chat (Others.lua)
 end
 
 --- HI-LO OR LO-HI (Arn, 31 Dec 2026: "we take off teams" - "Hi-Lo  Lo-Hi"). Hi-Lo: the highest roll wins, the lowest
@@ -1038,8 +1039,10 @@ function Game.Worth(roll)
   return Game.lohi and Game.max + 1 - roll or roll
 end
 --- What the round costs whoever pays: the gap, or the whole wager at a flat table.
+--- The table says which; only one that does not (an older Gamba's) is counted by your own setting.
+function Game.Gap() if Game.flat ~= nil then return not Game.flat end return db.payDiff and true or false end
 function Game.Cost(high, low)
-  return db.payDiff and Game.Worth(high) - Game.Worth(low) or Game.max
+  return Game.Gap() and Game.Worth(high) - Game.Worth(low) or Game.max
 end
 
 -- host side -------------------------------------------------------------------
@@ -1083,7 +1086,8 @@ function Game.Open(max, kind)
   Game.state = "JOIN"
   Fresh(max)
   Game.lohi = kind == "lohi"
-  Comm.Send("OPEN", max, Game.lohi and "L" or "-")
+  Game.flat = not db.payDiff
+  Comm.Send("OPEN", max, Game.lohi and "L" or "-", Game.flat and "F" or "G")
   Sound.Play("open")
   Game.Add(MyName(), true)
   Say(Opening())
@@ -1569,7 +1573,7 @@ function Game.Sync(all) G.Witness.Ask(all) end
 function Game.Replay(who)
   if not Game.IsHost() or not Game.Active() then return end
   local function send(...) Comm.SendTo(who, ...) end
-  send("OPEN", Game.max, Game.lohi and "L" or "-")
+  send("OPEN", Game.max, Game.lohi and "L" or "-", Game.Gap() and "G" or "F")
   for _, name in ipairs(Game.order) do send("JOIN", name) end
   if Game.state == "ROLL" or Game.state == "TIE" then
     send("GO")
@@ -1643,6 +1647,7 @@ function Game.OnComm(msg, sender)
       return
     end
     local max = tonumber(parts[2]) or 100
+    if G.Others and (not Game.theirs or Game.host == sender) then G.Others.Real() end      -- a Gamba speaks for itself
     if Game.host == sender and Game.Active() and Game.max == max then return end   -- a replay, we're already synced
     if Game.Remote() and Game.host ~= sender then Warn(sender .. " opened a table too - staying with " .. Game.host) return end
     -- a team game, from a Gamba before 3.0.0: this one has none any more, so no table stands here for it
@@ -1656,6 +1661,7 @@ function Game.OnComm(msg, sender)
     Game.state = "JOIN"
     Fresh(max)
     Game.lohi = parts[3] == "L"
+    if parts[4] == "F" or parts[4] == "G" then Game.flat = parts[4] == "F" end
     G.Witness.Open()
     local hint = (db.neverOpen or db.autoOpen == false) and "  (/bisgamba to open the table)" or ""
     Print(sender .. " opened a table: " .. (Game.lohi and "Lo-Hi" or "Hi-Lo") .. ", /roll " .. max .. hint)
@@ -2257,6 +2263,7 @@ G.Kit = {
   Bare = Bare, Whole = Whole, Canon = Canon, InGroup = InGroup, Now = Now, After = After, Print = Print, Warn = Warn,
   Plain = Plain, Known = Known,   -- a string / any answer, or nil when the client made it a secret
   DB = function() return db end, Channel = Channel, Say = Say,
+  Fresh = Fresh, Player = Player, Drop = Drop, Book = Book,      -- a game read from chat walks the same steps (Others.lua)
   -- the 3D duel (17 Oct 2026): who is who in the group, and the table's own reactions
   UnitFor = UnitFor, GroupUnits = GroupUnits, ANIM = ANIM, WISP = WISP,
   TradePartner = TradePartner, ClassRGB = function(c) return T.classRGB(c or "") end,
@@ -4204,7 +4211,7 @@ end
 G.SHORT = {
   hid = "hidden", tbl = "table", nag = "nudge", rmnd = "remind", aj = "autojoin", copy = "autocopy",
   tell = "whisper", who = "users", hush = "quiet", size = "scale", snd = "sound", vox = "voice", pop = "popup",
-  cls = "classic", sml = "small", look = "looks", nvr = "neveropen", cmbt = "combat", mini = "minimap", tdbg = "tradedebug", fix = "fixtrade",
+  cls = "classic", flw = "follow", sml = "small", look = "looks", nvr = "neveropen", cmbt = "combat", mini = "minimap", tdbg = "tradedebug", fix = "fixtrade",
   scp = "scope", wipe = "wipestats", rnds = "rounds", rbld = "rebuild", hist = "history",
 }
 -- NO SHORT WORD, ON PURPOSE: these destroy at once, with no question asked - a three-letter slip must not wipe the
@@ -4221,6 +4228,7 @@ local function Help()
     "/bisgamba go           stop taking joins, start rolling now",
     "/bisgamba join         join / leave somebody else's table (types 1 / -1)",
     "/bisgamba roll         roll the right range",
+    "/bisgamba follow (flw) a game somebody runs in chat without Gamba, on your table",
     "/bisgamba view [2d|3d|table]  2D portraits, 3D portraits, or everyone around one table",
     "/bisgamba table (tbl) [big | demo [n|round|off]]  the table view; big; pretend people to look at",
     "/bisgamba end          settle with the rolls in / close the table",
@@ -4283,6 +4291,8 @@ local function Slash(msg)
     if #db.debts == 0 then Print("nobody owes anybody") end
     for _, d in ipairs(db.debts) do Print(("%s owes %s %s"):format(d.from, d.to, Gold(d.amount))) end
   elseif cmd == "join" or cmd == "leave" then UI:Show(); Game.JoinMe()
+  elseif cmd == "follow" then
+    if G.Others.Take() then UI:Show() else Print("nobody runs a game in chat right now") end
   elseif cmd == "view" then
     local v = rest:lower()
     if v ~= "2d" and v ~= "3d" and v ~= "table" then v = (View() == "2d") and "3d" or "2d" end
@@ -4564,10 +4574,12 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, ...)
     local who, roll, lo, hi = ParseRoll(a1 or "")
     if who then
       G.Witness.Roll(who, roll, lo, hi)
+      G.Others.Roll(who, roll, lo, hi)
       if G.Deathroll then G.Deathroll.OnRoll(who, roll, lo, hi) end
       Game.OnRoll(who, roll, lo, hi)
     end
   elseif CHAT[event] then
+    G.Others.Chat(a1, a2, event)           -- before the witness: an opening clears what was typed long before it
     G.Witness.Chat(a1, a2)
     if not (G.Deathroll and G.Deathroll.OnChat(a1, a2)) then Game.OnChat(a1, a2) end
   elseif event == "CHAT_MSG_ADDON" then
