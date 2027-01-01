@@ -888,17 +888,30 @@ G.Comm = Comm
 local PREFIX = "BiSGamba"
 local Game                                  -- defined below
 
+-- FOREVER TAKES ABOUT ONE GROUP MESSAGE A SECOND PER PLAYER, AND WHAT IT REFUSES IS LOST (solved.md, 27 Sep and 7 Oct 2026).
+-- So the answer is read (1 Jan 2027): too fast (3, 8), a general no (9) or chat shut in a fight (11) = the same message again a
+-- second later, in its place in the row, since a DONE before its ROLLs means nothing. Older than a minute and a half = let go.
+Comm.PACE, Comm.AGAIN, Comm.STALE = 0.15, 1.05, 90
+local AGAIN = { [3] = true, [8] = true, [9] = true, [11] = true }
 local function drain()
   if #Comm.queue == 0 then Comm.draining = false return end
   Comm.draining = true
-  local item = table.remove(Comm.queue, 1)
+  local item = Comm.queue[1]
   local ch, target = Channel(), nil
   if item.to then ch, target = "WHISPER", item.to end
+  local answer
   if ch then
-    if C_ChatInfo and C_ChatInfo.SendAddonMessage then C_ChatInfo.SendAddonMessage(PREFIX, item.msg, ch, target)
-    elseif SendAddonMessage then SendAddonMessage(PREFIX, item.msg, ch, target) end
+    if C_ChatInfo and C_ChatInfo.SendAddonMessage then answer = C_ChatInfo.SendAddonMessage(PREFIX, item.msg, ch, target)
+    elseif SendAddonMessage then answer = SendAddonMessage(PREFIX, item.msg, ch, target) end
   end
-  After(0.15, drain)
+  if issecretvalue and issecretvalue(answer) then answer = nil end
+  item.at = item.at or GetTime()
+  if (answer == false or AGAIN[answer or 0]) and GetTime() - item.at < Comm.STALE then
+    Comm.refused = (Comm.refused or 0) + 1
+    return After(Comm.AGAIN, drain)
+  end
+  table.remove(Comm.queue, 1)
+  After(Comm.PACE, drain)
 end
 
 local function pack(...)

@@ -3841,6 +3841,34 @@ assert(loadfile("dev/room_tests.lua"))({ G = G, check = check, said = said, fire
 assert(loadfile("dev/witness_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, runTimers = runTimers, addon = function() return addon end,
   group = group, guildies = guildies, chat = chat, popup = function(v) if v ~= nil then popup = v or nil end return popup end, accept = acceptPopup })
 
+-- A MESSAGE THE GAME REFUSES IS SENT AGAIN, IN ITS PLACE
+do
+  for _ = 1, 400 do if #G.Comm.queue == 0 then break end runTimers(2) end
+  runTimers(2)
+  local api = C_ChatInfo and C_ChatInfo.SendAddonMessage and C_ChatInfo or _G
+  local real, out, say = api.SendAddonMessage, {}, 0
+  local no = 3
+  api.SendAddonMessage = function(_, msg) if no > 0 then no = no - 1 return say end out[#out + 1] = msg return 0 end
+  for _, code in ipairs({ 3, 8, 9, 11 }) do
+    say, no = code, 3
+    for i = #out, 1, -1 do out[i] = nil end
+    G.Comm.Send("A" .. code) G.Comm.Send("B" .. code)
+    for _ = 1, 12 do runTimers(2) end
+    check(table.concat(out, " ") == ("A%d B%d"):format(code, code), "refused with " .. code .. " three times: both arrive, in their order: " .. table.concat(out, " "))
+  end
+  say, no = 5, 1                                            -- not in a group: nothing to wait for
+  for i = #out, 1, -1 do out[i] = nil end
+  G.Comm.Send("GONE") G.Comm.Send("NEXT")
+  for _ = 1, 6 do runTimers(2) end
+  check(table.concat(out, " ") == "NEXT", "a no for good is not tried again: " .. table.concat(out, " "))
+  say, no = 3, 1e9
+  G.Comm.Send("OLD")
+  _G.__now = GetTime() + 100
+  for _ = 1, 4 do runTimers(2) end
+  check(#G.Comm.queue == 0, "a minute and a half old: let go, the row is free")
+  api.SendAddonMessage = real
+end
+
 -- THE OPTIONS PAGE (Setup.lua)
 assert(loadfile("dev/setup_tests.lua"))({ G = G, check = check, said = said, fire = fire, from = from, runTimers = runTimers })
 

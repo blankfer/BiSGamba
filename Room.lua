@@ -913,7 +913,7 @@ function R.PaintTable(people, w, h)
       else a.toX, a.toY = s.x, s.y place(a, s.x, s.y) end
       if new and known and not known[p.name] and Game.state == "JOIN" and R.tab == "TABLE" then R.Arrive(p.name) end
     end
-    -- the name: everybody's up to ten, above that only yours, the best and the worst (the others under the mouse)
+    -- the name: everybody's up to ten, above that only yours, the best and the worst
     local top = p == best or p == worst or p.name == mine
     local fs = name(i)
     if n <= 10 or top then
